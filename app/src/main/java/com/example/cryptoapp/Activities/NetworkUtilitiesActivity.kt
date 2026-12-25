@@ -2,6 +2,7 @@ package com.example.cryptoapp.Activities
 
 import com.example.cryptoapp.L10n
 import com.example.cryptoapp.R
+import com.example.cryptoapp.Utils.PingHopParser
 
 import android.os.Bundle
 import com.example.cryptoapp.Base.BaseActivity
@@ -9,6 +10,7 @@ import com.example.cryptoapp.databinding.ActivityNetworkUtilitiesBinding
 import com.google.android.material.snackbar.Snackbar
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.Inet6Address
@@ -177,50 +179,76 @@ class NetworkUtilitiesActivity : BaseActivity() {
             return
         }
         binding.resultText.text = L10n.text(R.string.l10n_traceroute_target_probing_each_hop, host)
+        binding.traceRouteButton.isEnabled = false
         worker.execute {
-            val output = StringBuilder(L10n.text(R.string.l10n_traceroute_target, host))
-            output.appendLine(L10n.text(R.string.l10n_note_intermediate_hops_may_time_out_if_the_carrier_o))
-            for (ttl in 1..30) {
-                if (isDestroyed || isFinishing) break
-                val (line, reached) = probeHop(host, ttl)
-                output.appendLine("${ttl.toString().padStart(2)}  $line")
-                runOnUiThread { if (!isDestroyed && !isFinishing) binding.resultText.text = output.toString() }
-                if (reached) break
+            try {
+                // Resolve once so round-robin DNS cannot change the destination between hops.
+                val addresses = InetAddress.getAllByName(host)
+                val destination = addresses.firstOrNull { it is Inet4Address } ?: addresses.first()
+                val output = StringBuilder(L10n.text(R.string.l10n_traceroute_target,
+                    "$host (${destination.hostAddress})"))
+                output.appendLine(L10n.text(R.string.l10n_note_intermediate_hops_may_time_out_if_the_carrier_o))
+                for (ttl in 1..30) {
+                    if (Thread.currentThread().isInterrupted || isDestroyed || isFinishing) break
+                    val (line, stop) = probeHop(destination, ttl)
+                    output.appendLine("${ttl.toString().padStart(2)}  $line")
+                    val snapshot = output.toString()
+                    runOnUiThread { if (!isDestroyed && !isFinishing) binding.resultText.text = snapshot }
+                    if (stop) break
+                }
+            } catch (error: Exception) {
+                val detail = L10n.text(R.string.l10n_operation_failed, error.message.orEmpty())
+                runOnUiThread { if (!isDestroyed && !isFinishing) binding.resultText.text = detail }
+            } finally {
+                runOnUiThread { if (!isDestroyed && !isFinishing) binding.traceRouteButton.isEnabled = true }
             }
         }
     }
 
-    private fun probeHop(host: String, ttl: Int): Pair<String, Boolean> {
+    private fun probeHop(destination: InetAddress, ttl: Int): Pair<String, Boolean> {
+        val args = mutableListOf("/system/bin/ping")
+        if (destination is Inet6Address) {
+            if (File("/system/bin/ping6").canExecute()) args[0] = "/system/bin/ping6"
+            else args.add("-6")
+        }
+        args.addAll(listOf("-c", "1", "-t", ttl.toString(), "-W", "1", "-w", "3", destination.hostAddress!!))
         val process = try {
-            ProcessBuilder("/system/bin/ping", "-c", "1", "-t", ttl.toString(), "-W", "1", host)
-                .redirectErrorStream(true)
-                .start()
+            ProcessBuilder(args).redirectErrorStream(true).apply {
+                environment()["LC_ALL"] = "C"
+                environment()["LANG"] = "C"
+            }.start()
         } catch (error: IOException) {
-            return L10n.text(R.string.l10n_unable_to_execute_ping, error.message) to false
+            return L10n.text(R.string.l10n_unable_to_execute_ping, error.message) to true
         }
         val text = try {
+            // A single ping produces a short response. Enforce a process deadline before reading
+            // so a stuck or cancelled ping cannot block the worker in readText().
+            if (!process.waitFor(4, TimeUnit.SECONDS)) {
+                return L10n.text(R.string.l10n_timeout_no_response) to false
+            }
             process.inputStream.bufferedReader().use { it.readText() }
         } catch (error: IOException) {
-            process.destroy()
-            return L10n.text(R.string.l10n_unable_to_read_output, error.message) to false
-        }
-        try {
-            if (!process.waitFor(3, TimeUnit.SECONDS)) process.destroy()
+            return L10n.text(R.string.l10n_unable_to_read_output, error.message) to true
         } catch (_: InterruptedException) {
-            process.destroy()
+            Thread.currentThread().interrupt()
+            return L10n.text(R.string.l10n_timeout_no_response) to true
+        } finally {
+            if (process.isAlive) process.destroyForcibly()
         }
-        val hopIp = Regex("""from ([0-9a-fA-F:.]+)""")
-        val hopTime = Regex("""time=([0-9.]+)\s*ms""")
-        val line = text.lineSequence().firstOrNull { hopIp.containsMatchIn(it) }
-        if (line == null) {
-            val hint = text.lineSequence().firstOrNull { it.contains("unknown") || it.contains("not found") }
-            return (hint ?: L10n.text(R.string.l10n_timeout_no_response)) to false
+
+        val hop = PingHopParser.parse(text, destination)
+        if (hop == null) {
+            val hint = text.lineSequence().firstOrNull {
+                it.contains("unknown", true) || it.contains("not found", true) ||
+                    it.contains("permission denied", true) || it.contains("invalid option", true) ||
+                    it.contains("operation not permitted", true)
+            }
+            return if (hint != null) L10n.text(R.string.l10n_unable_to_execute_ping, hint) to true
+                else L10n.text(R.string.l10n_timeout_no_response) to false
         }
-        val ip = hopIp.find(line)?.groupValues?.get(1) ?: "?"
-        val time = hopTime.find(line)?.groupValues?.get(1)
-        val reached = line.contains(" time=")
-        val detail = time?.let { L10n.text(R.string.l10n_hop_latency, it) } ?: ""
-        return (if (reached) L10n.text(R.string.l10n_reached_target, ip, detail) else L10n.text(R.string.l10n_hop, ip, detail)) to reached
+        val detail = hop.latencyMs?.let { L10n.text(R.string.l10n_hop_latency, it) } ?: ""
+        return (if (hop.reached) L10n.text(R.string.l10n_reached_target, hop.address, detail)
+            else L10n.text(R.string.l10n_hop, hop.address, detail)) to hop.reached
     }
 
     private fun background(progress: String, action: () -> String) {
