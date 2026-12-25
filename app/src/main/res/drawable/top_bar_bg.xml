@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 
-<!-- 浏览器地址栏背景 -->
+<!-- Browser address bar background. -->
 
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 大背景 -->
+    <!-- Outer background. -->
     <item>
         <shape>
             <solid android:color="#ffffff" />
         </shape>
     </item>
 
-    <!-- 内部 -->
+    <!-- Inner. -->
     <item
         android:top="@dimen/top_bar_bg_gap"
         android:right="@dimen/top_bar_bg_gap"

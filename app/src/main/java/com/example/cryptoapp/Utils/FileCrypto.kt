@@ -1,5 +1,8 @@
 package com.example.cryptoapp
 
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
 import com.example.cryptoapp.Utils.MessageDigestUtils
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import java.io.BufferedInputStream
@@ -8,6 +11,11 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.InterruptedIOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.KeyFactory
 import java.security.SecureRandom
 import java.security.Security
@@ -15,29 +23,29 @@ import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import javax.crypto.Cipher
-import javax.crypto.CipherInputStream
-import javax.crypto.CipherOutputStream
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * 流式文件加解密。
+ * Streaming file encryption and decryption.
  *
- * 对称算法由密码派生密钥；RSA/SM2 只封装随机会话密钥，文件正文仍使用带认证的
- * AES/SM4-GCM 流式处理，因此既能处理大文件，也能检测文件被篡改或密钥错误。
- * V1 AES-GCM 与更早的 AES/ECB 文件仍可解密。
+ * Symmetric algorithms derive keys from passwords; RSA/SM2 wrap only the random session key. File content still uses
+ * authenticated AES/SM4-GCM streaming, supporting large files and detecting tampering or incorrect keys.
+ * V1 AES-GCM files and older AES/ECB files remain decryptable.
  */
 class FileCrypto(
     private val secret: String,
     private val algorithm: Algorithm = Algorithm.AES_GCM
 ) {
-    enum class Algorithm(val title: String, val asymmetric: Boolean) {
-        AES_GCM("AES-256-GCM", false),
-        SM4_GCM("SM4-GCM", false),
-        RSA_OAEP("RSA-2048 OAEP（混合加密）", true),
-        SM2("SM2（混合加密）", true)
+    enum class Algorithm(private val titleProvider: () -> String, val asymmetric: Boolean) {
+        AES_GCM({ "AES-256-GCM" }, false),
+        SM4_GCM({ "SM4-GCM" }, false),
+        RSA_OAEP({ L10n.textOr(R.string.l10n_rsa_2048_oaep_hybrid_encryption, "RSA-2048 OAEP (hybrid encryption)") }, true),
+        SM2({ L10n.textOr(R.string.l10n_sm2_hybrid_encryption, "SM2 (hybrid encryption)") }, true);
+
+        val title: String get() = titleProvider()
     }
 
     private val random = SecureRandom()
@@ -46,13 +54,35 @@ class FileCrypto(
     fun decrypt(inputPath: String, outputPath: String) = decrypt(File(inputPath), File(outputPath))
 
     fun encrypt(inputFile: File, outputFile: File): Boolean =
-        FileInputStream(inputFile).use { input -> FileOutputStream(outputFile).use { output -> encrypt(input, output) } }
+        transformFile(inputFile, outputFile, ::encrypt)
 
     fun decrypt(inputFile: File, outputFile: File): Boolean =
-        FileInputStream(inputFile).use { input -> FileOutputStream(outputFile).use { output -> decrypt(input, output) } }
+        transformFile(inputFile, outputFile, ::decrypt)
 
+    private fun transformFile(input: File, output: File,
+                              transform: (FileInputStream, FileOutputStream) -> Boolean): Boolean = runCatching {
+        val destination = output.canonicalFile
+        require(input.canonicalFile != destination)
+        require(!destination.exists() || !Files.isSameFile(input.toPath(), destination.toPath()))
+        val staged = Files.createTempFile(destination.parentFile!!.toPath(), ".toolbox-", ".tmp").toFile()
+        try {
+            val success = FileInputStream(input).use { from ->
+                FileOutputStream(staged).use { to -> transform(from, to) }
+            }
+            if (!success || Thread.currentThread().isInterrupted) false
+            else {
+                Files.move(staged.toPath(), destination.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                true
+            }
+        } finally {
+            staged.delete()
+        }
+    }.getOrDefault(false)
+
+    /** Stream callers must stage output privately until this method returns true. */
     fun encrypt(input: FileInputStream, output: FileOutputStream): Boolean = runCatching {
-        require(secret.isNotBlank()) { if (algorithm.asymmetric) "请粘贴公钥" else "密码不能为空" }
+        require(secret.isNotBlank()) { if (algorithm.asymmetric) L10n.textOr(R.string.l10n_paste_the_public_key, "Paste the public key") else L10n.textOr(R.string.l10n_password_cannot_be_empty, "Password cannot be empty") }
         ensureBc()
         val salt = if (algorithm.asymmetric) byteArrayOf() else randomBytes(SALT_SIZE)
         val iv = randomBytes(IV_SIZE)
@@ -80,16 +110,16 @@ class FileCrypto(
             flush()
         }
         val cipher = contentCipher(algorithm, Cipher.ENCRYPT_MODE, contentKey, iv)
-        CipherOutputStream(output, cipher).use { encrypted -> input.copyTo(encrypted, BUFFER_SIZE) }
+        transformStream(input, output, cipher)
     }.isSuccess
 
     fun decrypt(input: FileInputStream, output: FileOutputStream): Boolean = runCatching {
-        require(secret.isNotBlank()) { "密码或私钥不能为空" }
+        require(secret.isNotBlank()) { L10n.textOr(R.string.l10n_password_or_private_key_cannot_be_empty, "Password or private key cannot be empty") }
         ensureBc()
         val buffered = BufferedInputStream(input)
         buffered.mark(MAX_HEADER_SIZE)
         val magic = ByteArray(MAGIC_V2.size)
-        require(buffered.read(magic) == magic.size) { "文件内容为空或文件头不完整" }
+        require(buffered.read(magic) == magic.size) { L10n.textOr(R.string.l10n_file_is_empty_or_has_an_incomplete_header, "File is empty or has an incomplete header") }
         when {
             magic.contentEquals(MAGIC_V2) -> decryptV2(buffered, output)
             magic.contentEquals(MAGIC_V1) -> decryptV1(buffered, output)
@@ -103,11 +133,11 @@ class FileCrypto(
     private fun decryptV2(input: BufferedInputStream, output: FileOutputStream) {
         val data = DataInputStream(input)
         val storedAlgorithm = Algorithm.values().getOrNull(data.readUnsignedByte())
-            ?: error("不支持的文件加密算法")
+            ?: error(L10n.textOr(R.string.l10n_unsupported_file_encryption_algorithm, "Unsupported file encryption algorithm"))
         val saltSize = data.readUnsignedByte()
         val ivSize = data.readUnsignedByte()
         val wrappedSize = data.readInt()
-        require(saltSize <= 64 && ivSize in 8..32 && wrappedSize in 0..16_384) { "文件头参数无效" }
+        require(saltSize <= 64 && ivSize in 8..32 && wrappedSize in 0..16_384) { L10n.textOr(R.string.l10n_invalid_file_header_parameters, "Invalid file header parameters") }
         val salt = ByteArray(saltSize).also(data::readFully)
         val iv = ByteArray(ivSize).also(data::readFully)
         val wrapped = ByteArray(wrappedSize).also(data::readFully)
@@ -122,16 +152,16 @@ class FileCrypto(
             )
         }
         val cipher = contentCipher(storedAlgorithm, Cipher.DECRYPT_MODE, contentKey, iv)
-        CipherInputStream(input, cipher).use { decrypted -> decrypted.copyTo(output, BUFFER_SIZE) }
+        transformStream(input, output, cipher)
     }
 
     private fun decryptV1(input: BufferedInputStream, output: FileOutputStream) {
         val salt = ByteArray(SALT_SIZE)
         val iv = ByteArray(IV_SIZE)
-        require(input.read(salt) == salt.size && input.read(iv) == iv.size) { "文件头不完整" }
+        require(input.read(salt) == salt.size && input.read(iv) == iv.size) { L10n.textOr(R.string.l10n_incomplete_file_header, "Incomplete file header") }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, deriveKey(secret, salt, 32, "AES"), GCMParameterSpec(128, iv))
-        CipherInputStream(input, cipher).use { decrypted -> decrypted.copyTo(output, BUFFER_SIZE) }
+        transformStream(input, output, cipher)
     }
 
     private fun contentCipher(type: Algorithm, mode: Int, key: SecretKeySpec, iv: ByteArray): Cipher {
@@ -169,7 +199,20 @@ class FileCrypto(
         val legacyKey = SecretKeySpec(MessageDigestUtils.md5(secret), "AES")
         val cipher = Cipher.getInstance("AES/ECB/PKCS5Padding")
         cipher.init(Cipher.DECRYPT_MODE, legacyKey)
-        CipherInputStream(input, cipher).use { decrypted -> decrypted.copyTo(output, BUFFER_SIZE) }
+        transformStream(input, output, cipher)
+    }
+
+    private fun transformStream(input: InputStream, output: OutputStream, cipher: Cipher) {
+        val buffer = ByteArray(BUFFER_SIZE)
+        while (true) {
+            if (Thread.currentThread().isInterrupted) throw InterruptedIOException()
+            val count = input.read(buffer)
+            if (count < 0) break
+            cipher.update(buffer, 0, count)?.let(output::write)
+        }
+        // Explicit finalization propagates AEAD tag and padding failures to the caller.
+        output.write(cipher.doFinal())
+        output.flush()
     }
 
     private fun fromPem(value: String): ByteArray {
@@ -198,7 +241,7 @@ class FileCrypto(
     }
 }
 
-/** 仅用于兼容已有的图片预览格式。 */
+/** For compatibility with the existing image preview format only. */
 class BytesCrypto(password: String, useMD5: Boolean = true, @Suppress("UNUSED_PARAMETER") useUrlSafe: Boolean = true) {
     private val key = SecretKeySpec(if (useMD5) MessageDigestUtils.md5(password) else password.toByteArray(), "AES")
 

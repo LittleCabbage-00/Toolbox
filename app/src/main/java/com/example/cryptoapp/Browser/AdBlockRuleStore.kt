@@ -1,5 +1,8 @@
 package com.example.cryptoapp.Browser
 
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
 import android.content.Context
 import android.net.Uri
 import android.webkit.WebResourceResponse
@@ -12,10 +15,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
- * 轻量 ABP 网络规则拦截器。
+ * Lightweight ABP network rule blocker.
  *
- * 域名型规则（例如 ||ads.example^）进入 HashSet，并按父域逐级匹配；简单 URL 通配规则
- * 则被拆成连续片段，只在域名规则未命中时再检查。这样不需要为每个子资源遍历十万条正则。
+ * Domain rules such as ||ads.example^ go into a HashSet and match parent domains; simple URL wildcard rules
+ * are split into sequential fragments and checked only after domain rules miss, avoiding 100,000 regex checks per subresource.
  */
 class AdBlockRuleStore private constructor(private val appContext: Context) {
     private val preferences = appContext.getSharedPreferences(BrowserPreferences.CONFIG, Context.MODE_PRIVATE)
@@ -40,37 +43,37 @@ class AdBlockRuleStore private constructor(private val appContext: Context) {
 
     fun status(): Status {
         val rules = rules()
-        return Status(rules.blocked.size, rules.updatedAt, rules.source)
+        return Status(rules.blocked.size, rules.updatedAt, L10n.text(rules.source))
     }
 
-    /** 在调用方的后台线程执行。失败时保留当前/内置规则。 */
+    /** Run on the caller's background thread; retain current or bundled rules if updating fails. */
     fun update(): Result {
         val client = OkHttpClient.Builder().build()
         val texts = ArrayList<String>()
         try {
             for (source in SOURCES) {
                 client.newCall(Request.Builder().url(source).header("User-Agent", "Toolbox/3.0").build()).execute().use { response ->
-                    if (!response.isSuccessful) return Result(false, "规则下载失败：HTTP ${response.code}")
+                    if (!response.isSuccessful) return Result(false, L10n.text(R.string.l10n_rule_download_failed_http, response.code))
                     val body = response.body?.string().orEmpty()
-                    if (!body.contains("[Adblock Plus")) return Result(false, "规则文件格式无效")
+                    if (!body.contains("[Adblock Plus")) return Result(false, L10n.text(R.string.l10n_invalid_rule_file_format))
                     texts += body
                 }
             }
             val combined = texts.joinToString("\n\n! Toolbox combined list\n")
-            val parsed = parse(combined, System.currentTimeMillis(), "EasyList + EasyList China（已更新）")
-            if (parsed.blocked.size < MIN_RULE_COUNT) return Result(false, "规则数量异常，未替换当前规则")
+            val parsed = parse(combined, System.currentTimeMillis(), R.string.l10n_easylist_easylist_china_updated)
+            if (parsed.blocked.size < MIN_RULE_COUNT) return Result(false, L10n.text(R.string.l10n_unexpected_rule_count_existing_rules_retained))
             val directory = File(appContext.filesDir, "adblock")
-            if (!directory.exists() && !directory.mkdirs()) return Result(false, "无法创建规则目录")
+            if (!directory.exists() && !directory.mkdirs()) return Result(false, L10n.text(R.string.l10n_cannot_create_rules_directory))
             val target = File(directory, RULE_FILE)
             val temporary = File(directory, "$RULE_FILE.tmp")
             FileOutputStream(temporary).bufferedWriter(Charsets.UTF_8).use { it.write(combined) }
-            if (target.exists() && !target.delete()) return Result(false, "无法替换旧规则")
-            if (!temporary.renameTo(target)) return Result(false, "无法保存新规则")
+            if (target.exists() && !target.delete()) return Result(false, L10n.text(R.string.l10n_cannot_replace_old_rules))
+            if (!temporary.renameTo(target)) return Result(false, L10n.text(R.string.l10n_cannot_save_new_rules))
             preferences.edit().putLong(BrowserPreferences.AD_BLOCK_UPDATED_AT, parsed.updatedAt).apply()
             state.set(parsed)
-            return Result(true, "已更新 ${parsed.blocked.size} 条网络拦截规则")
+            return Result(true, L10n.text(R.string.l10n_updated_network_blocking_rules, parsed.blocked.size))
         } catch (error: Exception) {
-            return Result(false, "更新失败：${error.localizedMessage ?: "网络不可用"}")
+            return Result(false, L10n.text(R.string.l10n_update_failed, error.localizedMessage ?: L10n.text(R.string.l10n_network_unavailable)))
         }
     }
 
@@ -80,7 +83,7 @@ class AdBlockRuleStore private constructor(private val appContext: Context) {
             state.get()?.let { return it }
             val downloaded = File(File(appContext.filesDir, "adblock"), RULE_FILE)
             val result = if (downloaded.isFile) {
-                runCatching { parse(downloaded.readText(Charsets.UTF_8), downloaded.lastModified(), "本地更新规则") }.getOrNull()
+                runCatching { parse(downloaded.readText(Charsets.UTF_8), downloaded.lastModified(), R.string.l10n_locally_updated_rules) }.getOrNull()
             } else null
             val resolved = result?.takeIf { it.blocked.size >= MIN_RULE_COUNT } ?: loadBundled()
             state.set(resolved)
@@ -94,10 +97,10 @@ class AdBlockRuleStore private constructor(private val appContext: Context) {
             append('\n')
             appContext.assets.open("easylistchina.txt").bufferedReader().use { append(it.readText()) }
         }
-        return parse(text, 0L, "内置 EasyList + EasyList China")
+        return parse(text, 0L, R.string.l10n_bundled_easylist_easylist_china)
     }
 
-    private fun parse(text: String, updatedAt: Long, source: String): RuleSet {
+    private fun parse(text: String, updatedAt: Long, source: Int): RuleSet {
         val blocked = HashSet<String>()
         val exceptions = HashSet<String>()
         val pathRules = ArrayList<UrlPatternRule>()
@@ -109,7 +112,7 @@ class AdBlockRuleStore private constructor(private val appContext: Context) {
             val optionsAt = line.indexOf('$')
             if (optionsAt >= 0) {
                 val options = line.substring(optionsAt + 1)
-                // 依赖具体页面域名、资源类型的规则不能安全地全局复用，跳过以避免误拦。
+                // Rules scoped to specific page domains/resource types cannot be safely reused globally; skip to avoid false blocking.
                 if (options.contains("domain=", true) || options.contains("third-party", true)
                     || options.contains("~third-party", true)) return@forEach
                 line = line.substring(0, optionsAt)
@@ -136,7 +139,7 @@ class AdBlockRuleStore private constructor(private val appContext: Context) {
         val exceptions: Set<String>,
         val pathRules: List<UrlPatternRule>,
         val updatedAt: Long,
-        val source: String
+        val source: Int
     ) {
         fun matches(host: String, url: String): Boolean {
             var candidate = host
@@ -151,7 +154,7 @@ class AdBlockRuleStore private constructor(private val appContext: Context) {
         }
     }
 
-    /** 仅保留安全且常见的通配 URL 规则，用片段顺序匹配替代正则。 */
+    /** Keep only safe, common URL wildcard rules and match ordered fragments rather than regex. */
     private data class UrlPatternRule(private val parts: List<String>) {
         fun matches(url: String): Boolean {
             var position = 0
@@ -177,7 +180,7 @@ class AdBlockRuleStore private constructor(private val appContext: Context) {
         private val HOST_PATTERN = Regex("^[a-z0-9][a-z0-9.-]*[a-z0-9]$")
         private val SOURCES = listOf(
             "https://easylist.to/easylist/easylist.txt",
-            // EasyList China 当前公开发布地址；easylist.to 的 chinalist.txt 历史路径已下线。
+            // Current public EasyList China URL; the historical easylist.to chinalist.txt path is offline.
             "https://easylist-downloads.adblockplus.org/easylistchina.txt"
         )
         @Volatile private var instance: AdBlockRuleStore? = null

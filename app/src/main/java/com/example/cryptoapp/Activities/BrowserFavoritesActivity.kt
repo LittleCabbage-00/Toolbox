@@ -1,5 +1,8 @@
 package com.example.cryptoapp.Activities
 
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
 import android.content.Intent
 import android.os.Bundle
 import android.text.Editable
@@ -28,7 +31,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.button.MaterialButton
 
-/** 支持编辑、文件夹归类与搜索的网页收藏夹。 */
+/** Browser bookmarks support editing, folders and search. */
 class BrowserFavoritesActivity : BaseActivity() {
     private lateinit var binding: ActivityBrowserHistoryBinding
     private lateinit var store: BrowserFavoriteStore
@@ -41,11 +44,11 @@ class BrowserFavoritesActivity : BaseActivity() {
         binding = ActivityBrowserHistoryBinding.inflate(layoutInflater)
         setContentView(binding.root)
         store = BrowserFavoriteStore(this)
-        binding.toolbar.title = "网页收藏夹"
+        binding.toolbar.title = L10n.text(R.string.l10n_bookmarks)
         binding.toolbar.setNavigationOnClickListener { finish() }
-        binding.toolbar.menu.add("新建文件夹").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        binding.toolbar.menu.add(L10n.text(R.string.l10n_new_folder)).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         binding.toolbar.setOnMenuItemClickListener { createFolder(); true }
-        binding.searchInput.hint = "搜索收藏或网址"
+        binding.searchInput.hint = L10n.text(R.string.l10n_search_bookmarks_or_urls)
         addFolderNavigation()
         binding.historyList.layoutManager = LinearLayoutManager(this)
         binding.historyList.adapter = adapter
@@ -70,11 +73,11 @@ class BrowserFavoritesActivity : BaseActivity() {
             override fun afterTextChanged(s: Editable?) = Unit
         })
         binding.clearAllButton.setOnClickListener {
-            MaterialAlertDialogBuilder(this).setTitle("清空全部收藏？")
-                .setNegativeButton("取消", null).setPositiveButton("清空") { _, _ -> store.clear(); refresh() }.show()
+            MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_clear_all_bookmarks))
+                .setNegativeButton(L10n.text(R.string.l10n_cancel), null).setPositiveButton(L10n.text(R.string.l10n_clear)) { _, _ -> store.clear(); refresh() }.show()
         }
         refresh()
-        binding.historyList.post { message("长按书签后上下拖动即可排序") }
+        binding.historyList.post { message(L10n.text(R.string.l10n_touch_and_hold_a_bookmark_then_drag_to_reorder_it)) }
     }
 
     private fun refresh() {
@@ -82,11 +85,11 @@ class BrowserFavoritesActivity : BaseActivity() {
             .filter { it.folderId == selectedFolderId }
         adapter.submitList(values)
         binding.emptyView.visibility = if (values.isEmpty()) View.VISIBLE else View.GONE
-        binding.emptyView.text = if (selectedFolderId == null) "书签栏还没有收藏网页" else "此文件夹还没有收藏"
+        binding.emptyView.text = if (selectedFolderId == null) L10n.text(R.string.l10n_no_bookmarks_on_the_bookmark_bar) else L10n.text(R.string.l10n_no_bookmarks_in_this_folder)
         binding.clearAllButton.isEnabled = store.getAll().isNotEmpty()
     }
 
-    /** Chrome 式书签层级导航：根目录与每个文件夹是平级入口，列表只展示当前层。 */
+    /** Chrome-style bookmark hierarchy: root and each folder are peer entries; show only the active level. */
     private fun addFolderNavigation() {
         val scroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -104,7 +107,7 @@ class BrowserFavoritesActivity : BaseActivity() {
     private fun renderFolderNavigation() {
         if (!::folderBar.isInitialized) return
         folderBar.removeAllViews()
-        addFolderTab("书签栏", null)
+        addFolderTab(L10n.text(R.string.l10n_bookmark_bar), null)
         store.getFolders().forEach { folder -> addFolderTab(folder.name, folder.id) }
     }
 
@@ -114,7 +117,7 @@ class BrowserFavoritesActivity : BaseActivity() {
             text = name; isCheckable = true; isChecked = selected; minWidth = 0
             setIconResource(if (folderId == null) com.example.cryptoapp.R.drawable.ic_bookmark_24 else com.example.cryptoapp.R.drawable.file_folder)
             iconSize = dp(18); iconPadding = dp(4)
-            contentDescription = if (folderId == null) "书签栏根目录" else "书签文件夹：$name"
+            contentDescription = if (folderId == null) L10n.text(R.string.l10n_bookmark_bar_root) else L10n.text(R.string.l10n_bookmark_folder, name)
             setOnClickListener { selectedFolderId = folderId; renderFolderNavigation(); refresh() }
         }
         folderBar.addView(tab, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT).apply {
@@ -123,36 +126,36 @@ class BrowserFavoritesActivity : BaseActivity() {
     }
 
     private fun createFolder() {
-        val input = EditText(this).apply { hint = "例如：常用网站"; setSingleLine() }
-        MaterialAlertDialogBuilder(this).setTitle("新建书签文件夹").setView(input)
-            .setNegativeButton("取消", null).setPositiveButton("创建") { _, _ ->
+        val input = EditText(this).apply { hint = L10n.text(R.string.l10n_example_frequently_visited_sites); setSingleLine() }
+        MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_new_bookmark_folder)).setView(input)
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null).setPositiveButton(L10n.text(R.string.l10n_create)) { _, _ ->
                 val folder = store.addFolder(input.text?.toString().orEmpty())
-                if (folder == null) message("文件夹名称为空或已存在") else {
+                if (folder == null) message(L10n.text(R.string.l10n_folder_name_is_empty_or_already_exists)) else {
                     selectedFolderId = folder.id
-                    renderFolderNavigation(); refresh(); message("已创建文件夹")
+                    renderFolderNavigation(); refresh(); message(L10n.text(R.string.l10n_folder_created))
                 }
             }.show()
     }
 
     private fun edit(item: BrowserFavorite) {
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), 0, dp(24), 0) }
-        val title = EditText(this).apply { hint = "名称"; setText(item.title); setSingleLine() }
-        val url = EditText(this).apply { hint = "网址"; setText(item.url); setSingleLine() }
+        val title = EditText(this).apply { hint = L10n.text(R.string.l10n_name); setText(item.title); setSingleLine() }
+        val url = EditText(this).apply { hint = L10n.text(R.string.l10n_url); setText(item.url); setSingleLine() }
         val folders = listOf<BrowserFavoriteFolder?>(null) + store.getFolders()
-        val folderNames = folders.map { it?.name ?: "不归类（根目录）" }
+        val folderNames = folders.map { it?.name ?: L10n.text(R.string.l10n_uncategorized_root) }
         val folder = Spinner(this).apply { adapter = ArrayAdapter(this@BrowserFavoritesActivity, android.R.layout.simple_spinner_dropdown_item, folderNames) }
         folder.setSelection(folders.indexOfFirst { it?.id == item.folderId }.coerceAtLeast(0))
         content.addView(title); content.addView(url); content.addView(folder)
-        MaterialAlertDialogBuilder(this).setTitle("编辑收藏") .setView(content)
-            .setNegativeButton("取消", null).setPositiveButton("保存") { _, _ ->
+        MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_edit_bookmark)) .setView(content)
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null).setPositiveButton(L10n.text(R.string.l10n_save)) { _, _ ->
                 runCatching { store.update(item.id, title.text.toString(), url.text.toString(), folders[folder.selectedItemPosition]?.id) }
-                    .onSuccess { refresh(); message("收藏已更新") }.onFailure { message(it.message ?: "保存失败") }
+                    .onSuccess { refresh(); message(L10n.text(R.string.l10n_bookmark_updated)) }.onFailure { message(it.message ?: L10n.text(R.string.l10n_save_failed)) }
             }.show()
     }
 
     private fun open(item: BrowserFavorite) {
-        // 不使用 Activity Result：部分国产 ROM 在底部抽屉关闭与结果分发相邻时会提前恢复父页面。
-        // singleTop 将已有浏览器带到前台，并把网址交给 onNewIntent 直接加载。
+        // Avoid Activity Result: some ROMs resume the parent early if bottom sheet dismissal and result delivery coincide.
+        // singleTop brings the existing browser forward and passes the URL to onNewIntent for loading.
         startActivity(Intent(this, SearchActivity::class.java)
             .putExtra("web_address", item.url)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
@@ -184,7 +187,7 @@ private class FavoriteAdapter(
     inner class Holder(private val binding: ItemBrowserHistoryBinding) : RecyclerView.ViewHolder(binding.root) {
         fun bind(item: BrowserFavorite) = with(binding) {
             titleText.text = item.title; urlText.text = item.url
-            timeText.text = "${if (item.folderId == null) "根目录" else "文件夹内收藏"} · 收藏"
+            timeText.text = L10n.text(R.string.l10n_bookmarks_135, if (item.folderId == null) L10n.text(R.string.l10n_root) else L10n.text(R.string.l10n_bookmarks_in_folder))
             editButton.visibility = View.VISIBLE; root.setOnClickListener { onOpen(item) }
             editButton.setOnClickListener { onEdit(item) }; deleteButton.setOnClickListener { onDelete(item) }
         }

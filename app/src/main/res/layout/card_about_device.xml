@@ -17,7 +17,7 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-<!--        显示关于设备信息-->
+<!-- Device information. -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -28,7 +28,7 @@
             android:paddingTop="24dp"
             android:text="@string/about_device" />
 
-<!--        安卓版本显示-->
+<!-- Android version. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -53,7 +53,7 @@
                 android:textAppearance="@style/TextAppearance.AppCompat.Subhead" />
         </LinearLayout>
 
-<!--        API版本显示-->
+<!-- API version. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -78,7 +78,7 @@
                 android:textAppearance="@style/TextAppearance.AppCompat.Subhead" />
         </LinearLayout>
 
-<!--        内核版本-->
+<!-- Kernel version. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -103,7 +103,7 @@
                 android:textAppearance="@style/TextAppearance.AppCompat.Subhead" />
         </LinearLayout>
 
-<!--        系统架构-->
+<!-- System architecture. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -128,7 +128,7 @@
                 android:textAppearance="@style/TextAppearance.AppCompat.Subhead" />
         </LinearLayout>
 
-<!--        webview版本-->
+<!-- WebView version. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

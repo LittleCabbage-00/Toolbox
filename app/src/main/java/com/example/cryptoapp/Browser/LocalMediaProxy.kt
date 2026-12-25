@@ -1,6 +1,10 @@
 package com.example.cryptoapp.Browser
 
-import android.util.Base64
+import android.webkit.CookieManager
+import java.util.UUID
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.RejectedExecutionException
 import android.util.Log
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -15,11 +19,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.util.Locale
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.CompletionException
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.regex.Matcher
 import java.util.regex.Pattern
@@ -34,11 +34,11 @@ import okhttp3.Response
 import okhttp3.ResponseBody
 
 /**
- * 将 FFmpeg 的本机 HTTP 请求转发为 OkHttp HTTPS 请求。
+ * Forward FFmpeg local HTTP requests to OkHttp HTTPS requests.
  *
- * maintained FFmpegKit 8.1.7 的 full 制品没有编入 TLS 协议，但完整音视频编码能力
- * 仍在。这个仅绑定 127.0.0.1 的短生命周期代理让网络、Cookie、Range 和证书校验
- * 统一交给 OkHttp，同时重写 HLS 播放列表中的分片、密钥和子清单地址。
+ * Maintained FFmpegKit 8.1.7 full does not include TLS, but all audio/video encoding features remain available.
+ * This short-lived proxy binds to 127.0.0.1 and delegates network requests, cookies, Range and certificate validation
+ * to OkHttp, rewriting HLS segment, key and nested playlist URLs.
  */
 class LocalMediaProxy @Throws(IOException::class) constructor(
     client: OkHttpClient,
@@ -58,26 +58,34 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
     private val referer: String
     private val capturedHeaders = ConcurrentHashMap<String, String>()
     private val server: ServerSocket
-    private val workers: ExecutorService = Executors.newFixedThreadPool(MAX_PROXY_CONNECTIONS)
-    private val prefetchWorkers: ExecutorService = Executors.newFixedThreadPool(PREFETCH_AHEAD)
+    private val workers = ThreadPoolExecutor(MAX_PROXY_CONNECTIONS, MAX_PROXY_CONNECTIONS,
+        0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue<Runnable>(16))
+    private val sockets: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
+    private val tokens = ConcurrentHashMap<String, String>()
+    private val urls = ConcurrentHashMap<String, String>()
+    @Volatile private var credentialRoot: HttpUrl? = null
+    private val prefetchWorkers = ThreadPoolExecutor(PREFETCH_AHEAD, PREFETCH_AHEAD,
+        0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue<Runnable>(PREFETCH_AHEAD))
+    private val prefetchLock = Any()
     private val calls: MutableSet<Call> = ConcurrentHashMap.newKeySet()
-    private val prefetched = ConcurrentHashMap<String, CompletableFuture<PrefetchedResponse>>()
+    private val prefetched = BoundedPrefetchCache<String, PrefetchedResponse>(PREFETCH_AHEAD)
     private val segmentPositions = ConcurrentHashMap<String, SegmentPosition>()
+    private val playlistSegments = LinkedHashMap<String, List<String>>(16, 0.75f, true)
     private val playlistStates = ConcurrentHashMap<String, PlaylistState>()
-    /** 已交付给 FFmpeg 的分片不再因直播清单刷新而重复预取。 */
+    /** Do not prefetch segments already delivered to FFmpeg again when a live playlist refreshes. */
     private val consumedSegments: MutableSet<String> = ConcurrentHashMap.newKeySet()
     @Volatile
     private var closed = false
 
     init {
-        // OkHttp 默认每个域名只允许 5 个并发请求，会让 8 路预取实际上仍被限流。
-        // 使用独立调度器保留原客户端的连接池、超时与证书配置，同时放宽媒体域名并发数。
+        // OkHttp allows only five concurrent requests per host by default, limiting eight-way prefetch.
+        // Use a separate dispatcher while retaining the connection pool, timeouts and certificates, allowing more media requests.
         val mediaDispatcher = Dispatcher()
         mediaDispatcher.maxRequests = 16
         mediaDispatcher.maxRequestsPerHost = 12
-        this.client = client.newBuilder().dispatcher(mediaDispatcher).build()
-        // 预取只是加速手段，不能反过来阻塞 FFmpeg。站点偶尔会让某条并发连接长时间无响应，
-        // 因此预取使用独立的短调用超时；失败后当前分片会退回不受该限制的正常流式请求。
+        this.client = client.newBuilder().dispatcher(mediaDispatcher).addNetworkInterceptor(CredentialScope.interceptor).build()
+        // Prefetching is only an optimization and must not block FFmpeg. Sites may leave individual connections hanging,
+        // so prefetch uses a short independent call timeout; on failure use ordinary streaming for the current segment.
         this.prefetchClient = this.client.newBuilder().callTimeout(15, TimeUnit.SECONDS).build()
         this.userAgent = userAgent ?: ""
         this.cookies = cookies ?: ""
@@ -87,13 +95,19 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
         workers.execute { acceptLoop() }
     }
 
-    fun urlFor(remoteUrl: String): String = urlFor(remoteUrl, null)
+    @Synchronized
+    fun urlFor(remoteUrl: String): String {
+        val parsed = requireNotNull(remoteUrl.toHttpUrlOrNull())
+        if (credentialRoot == null) credentialRoot = parsed
+        return urlFor(parsed.toString(), null)
+    }
 
     private fun urlFor(remoteUrl: String, fallbackHint: String?): String {
-        val token = Base64.encodeToString(remoteUrl.toByteArray(StandardCharsets.UTF_8),
-            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-        // FFmpeg 的 HLS demuxer 会校验分片扩展名。代理路径必须保留一个安全的类型后缀，
-        // 否则编码后的 token 会被当成“无扩展名分片”并触发 allowed_segment_extensions 拒绝。
+        val token = urls.computeIfAbsent(remoteUrl) {
+            UUID.randomUUID().toString().also { tokens[it] = remoteUrl }
+        }
+        // FFmpeg HLS demuxer checks segment extensions. Preserve a safe type suffix in proxy paths,
+        // or encoded tokens are treated as extensionless segments and rejected by allowed_segment_extensions.
         return "http://127.0.0.1:" + server.localPort + "/media/" + token +
             "/" + safeFileHint(remoteUrl, fallbackHint)
     }
@@ -102,7 +116,19 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
         while (!closed) {
             try {
                 val socket = server.accept()
-                workers.execute { handle(socket) }
+                socket.soTimeout = 10_000
+                sockets.add(socket)
+                if (closed) {
+                    sockets.remove(socket)
+                    socket.close()
+                    return
+                }
+                try {
+                    workers.execute { try { handle(socket) } finally { sockets.remove(socket) } }
+                } catch (rejected: RejectedExecutionException) {
+                    sockets.remove(socket)
+                    socket.close()
+                }
             } catch (error: IOException) {
                 if (!closed) close()
                 return
@@ -116,7 +142,7 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
                 BufferedInputStream(socket.inputStream).use { rawInput ->
                     BufferedOutputStream(socket.outputStream).use { output ->
                         val reader = BufferedReader(InputStreamReader(rawInput, StandardCharsets.US_ASCII))
-                        val requestLine = reader.readLine()
+                        val requestLine = readBoundedLine(reader)
                         if (requestLine == null) return
                         val requestParts = requestLine.split(" ", limit = 3)
                         if (requestParts.size < 2 || (requestParts[0] != "GET" && requestParts[0] != "HEAD")) {
@@ -125,15 +151,18 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
                         }
                         var range = ""
                         var line: String?
-                        while (reader.readLine().also { line = it } != null && line!!.isNotEmpty()) {
+                        var headerBytes = requestLine.length
+                        while (readBoundedLine(reader).also { line = it } != null && line!!.isNotEmpty()) {
+                            headerBytes += line!!.length + 2
+                            if (headerBytes > 32_768) throw IOException("Headers too large")
                             val colon = line!!.indexOf(':')
                             if (colon > 0 && "range".equals(line!!.substring(0, colon).trim(), ignoreCase = true)) {
                                 range = line!!.substring(colon + 1).trim()
                             }
                         }
-                        // FFmpeg 打开可分页输入时总会带 Range: bytes=0-，语义就是"从第 0 字节读到结尾"，
-                        // 等价于完整内容。归一化为空后：(1) 分片预取缓存可以命中，8 路预取不再白跑；
-                        // (2) 上游请求不再带 Range，绕过部分 CDN 用 4xx（如 471）拒绝 Range 的问题。
+                        // FFmpeg sends Range: bytes=0- for seekable inputs, meaning read from the first byte to the end.
+                        // Normalize it to a full request: (1) prefetch cache can hit and prefetch work is not wasted;
+                        // (2) upstream receives no Range, avoiding certain CDNs rejecting it with a 4xx status such as 471.
                         if ("bytes=0-".equals(range, ignoreCase = true)) range = ""
                         val remoteUrl = decodePath(requestParts[1])
                         if (remoteUrl == null) {
@@ -158,8 +187,8 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
                                 if (!head && range.isNotEmpty()
                                     && (response.code == 400 || response.code == 403 || response.code == 416
                                     || response.code == 471)) {
-                                    // FFmpeg 默认会对输入携带 Range: bytes=0-，部分 CDN 对 m3u8 清单
-                                    // 直接拒绝带 Range 的请求；播放列表很小，回退为完整请求重试一次没有成本。
+                                    // FFmpeg sends Range: bytes=0- by default; some CDNs reject Range requests for m3u8 playlists.
+                                    // Playlists are small, so retrying with a full request has little cost.
                                     response.close()
                                     val fallback = client.newCall(buildRequest(remoteUrl, head, "", false))
                                     calls.add(fallback)
@@ -171,8 +200,8 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
                                 }
                                 if (!response.isSuccessful && capturedHeaders.isNotEmpty()
                                     && (response.code == 400 || response.code == 403 || response.code == 471)) {
-                                    // 部分视频 CDN 会按请求特征校验分片，携带 m3u8 的 Origin/sec-fetch-* 等捕获头
-                                    // 反而会被拒绝（常见 471）。回退为只带 UA/Cookie/Referer 的干净请求重试一次。
+                                    // Some video CDNs validate segment request characteristics; captured Origin/sec-fetch-* headers from m3u8
+                                    // may be rejected (often 471). Retry once with a clean UA/Cookie/Referer request.
                                     response.close()
                                     val cleanRetry = client.newCall(buildRequest(remoteUrl, head, range, true))
                                     calls.add(cleanRetry)
@@ -183,22 +212,7 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
                                     }
                                 }
                                 if (!response.isSuccessful) {
-                                    // 失败时记录完整上游 URL 与实际发送的每个请求头，便于与 WebView 成功
-                                    // 播放时的请求头逐项对比，定位 CDN 拒绝分片的差异（UA / Cookie / Referer / Origin）。
-                                    val detail = StringBuilder("upstream ")
-                                        .append(response.code).append(" ").append(remoteUrl)
-                                    if (range.isNotEmpty()) detail.append(" range=").append(range)
-                                    detail.append(" sentHeaders=")
-                                    val sent = response.request
-                                    for (i in 0 until sent.headers.size) {
-                                        var name = sent.headers.name(i)
-                                        var value = sent.headers.value(i)
-                                        if ("cookie".equals(name, ignoreCase = true) && value.length > 120) {
-                                            value = value.substring(0, 120) + "…"
-                                        }
-                                        detail.append(name).append('=').append(value).append(';')
-                                    }
-                                    Log.w(TAG, detail.toString())
+                                    Log.w(TAG, "upstream HTTP " + response.code)
                                 }
                                 relay(response, output, head, remoteUrl)
                                 if (!head && response.isSuccessful) markSegmentConsumed(remoteUrl)
@@ -213,18 +227,26 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
                 }
             }
         } catch (ignored: Exception) {
-            // FFmpeg 取消、暂停或主动断开连接时会触发 IOException，无需污染应用日志。
+            // FFmpeg cancellation, pause or disconnection can raise IOException; avoid unnecessary log noise.
         }
     }
 
     private fun relay(response: Response, output: OutputStream, head: Boolean, playlistStateKey: String) {
         val body = response.body
         var contentType = response.header("Content-Type") ?: "application/octet-stream"
-        val playlist = isPlaylist(response.request.url, contentType)
+        val playlist = response.isSuccessful && isPlaylist(response.request.url, contentType)
         var rewritten: ByteArray? = null
         if (!head && playlist && body != null) {
-            val source = body.string()
-            rewritten = rewritePlaylist(source, response.request.url, playlistStateKey)
+            val source = ByteArrayOutputStream()
+            try {
+                body.byteStream().use { input ->
+                    com.example.cryptoapp.Utils.BoundedIo.copy(input, source, MAX_PLAYLIST_BYTES.toLong())
+                }
+            } catch (error: IOException) {
+                writeSimple(output, 502, "Invalid or oversized playlist")
+                return
+            }
+            rewritten = rewritePlaylist(source.toString("UTF-8"), response.request.url, playlistStateKey)
                 .toByteArray(StandardCharsets.UTF_8)
             contentType = "application/vnd.apple.mpegurl"
         }
@@ -257,7 +279,7 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
 
     private fun rewritePlaylist(source: String, baseUrl: HttpUrl, playlistStateKey: String): String {
         val result = StringBuilder(source.length + 256)
-        // 保持 Java split(regex, -1) 语义：保留末尾空行，改写后输出与原始清单行数一致。
+        // Preserve Java split(regex, -1) semantics: retain trailing blank lines and original playlist line count.
         val lines = Pattern.compile("\\r?\\n").split(source, -1)
         val mediaSegments = ArrayList<String>()
         var nextUriIsPlaylist = false
@@ -278,8 +300,8 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
                 rewritten = buffer.toString()
                 nextUriIsPlaylist = line.startsWith("#EXT-X-STREAM-INF")
             } else if (line.trim().isNotEmpty()) {
-                // HLS 地址经常把真实类型藏在查询参数中。无后缀 URI 若统一伪装成 .bin，
-                // FFmpeg 会在读取任何字节前按分片扩展名策略直接拒绝，表现为进度始终为 0。
+                // HLS URLs frequently hide actual types in query parameters. If extensionless URIs are all labeled .bin,
+                // FFmpeg can reject them before reading any bytes, leaving progress at zero.
                 val remote = baseUrl.resolve(line.trim())
                 if (!nextUriIsPlaylist && remote != null) mediaSegments.add(remote.toString())
                 rewritten = resolve(baseUrl, line.trim(),
@@ -288,14 +310,14 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
             }
             result.append(rewritten).append('\n')
         }
-        // 不能在第一次看到无 ENDLIST 的清单时立刻封口：不少点播站只先返回约 30～60 秒，
-        // 随后才逐步追加分片。首次快照强制结束会得到“下载成功但只有几十秒”的残缺视频。
-        // 保持清单可刷新，直到服务端明确结束，或同一个尾分片连续稳定一段时间后才冻结。
+        // Do not finalize immediately on a playlist without ENDLIST. Some VOD sites first return 30–60 seconds
+        // and then append segments. Ending the first snapshot yields a successful but truncated video.
+        // Allow playlist refresh until the server explicitly ends it or the same tail segment remains stable for a while.
         if (hasCompleteSegments && !hasEndList
             && shouldCloseStablePlaylist(playlistStateKey, mediaSegments)) {
             result.append("#EXT-X-ENDLIST\n")
         }
-        if (mediaSegments.isNotEmpty()) registerSegments(mediaSegments)
+        registerSegments(playlistStateKey, mediaSegments)
         return result.toString()
     }
 
@@ -306,25 +328,51 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
         return state.observe(lastSegment, mediaSegments.size, System.nanoTime())
     }
 
-    /** CDN 经常只刷新鉴权查询参数；判断清单是否增长时应比较稳定的分片路径。 */
+    /** CDNs often refresh only authentication query parameters; compare stable segment paths to detect playlist growth. */
     private fun segmentIdentity(value: String): String {
         val parsed = value.toHttpUrlOrNull()
         return parsed?.encodedPath ?: value
     }
 
-    /** 记录媒体分片顺序，并只启动一个有界的前瞻窗口。 */
-    private fun registerSegments(segments: List<String>) {
-        // 不依赖 Android 10 以后才完整提供的 List.copyOf，保持 minSdk 26 可运行。
-        val immutable = java.util.Collections.unmodifiableList(ArrayList(segments))
-        for (index in immutable.indices) {
-            segmentPositions[immutable[index]] = SegmentPosition(immutable, index)
+    /** Keep the current snapshot per playlist instead of retaining each superseded live playlist. */
+    private fun registerSegments(playlistKey: String, segments: List<String>) {
+        synchronized(prefetchLock) {
+            if (closed) return
+            val immutable = java.util.Collections.unmodifiableList(ArrayList(segments))
+            val retired = ArrayList<List<String>>()
+            playlistSegments.put(playlistKey, immutable)?.let(retired::add)
+            // A session may encounter many rotating signed playlist URLs or variants. Bound the
+            // number of tracked snapshots; evicted segments can still be requested via their proxy tokens.
+            while (playlistSegments.size > MAX_TRACKED_PLAYLISTS) {
+                val iterator = playlistSegments.entries.iterator()
+                retired.add(iterator.next().value)
+                iterator.remove()
+            }
+            retired.forEach { previous ->
+                previous.forEach { url ->
+                    val position = segmentPositions[url]
+                    if (position != null && position.segments === previous) segmentPositions.remove(url, position)
+                }
+            }
+            for (index in immutable.indices) {
+                segmentPositions[immutable[index]] = SegmentPosition(immutable, index)
+            }
+            // Keep consumed markers only for current playlist URLs; expired signatures must not retain old snapshots.
+            consumedSegments.retainAll(segmentPositions.keys)
+            retired.forEach { previous ->
+                previous.forEach { url ->
+                    if (!segmentPositions.containsKey(url)) prefetched.discard(url)
+                }
+            }
+            scheduleWindow(immutable, 0)
         }
-        scheduleWindow(immutable, 0)
     }
 
     private fun scheduleAfter(remoteUrl: String) {
-        val position = segmentPositions[remoteUrl]
-        if (position != null) scheduleWindow(position.segments, position.index + 1)
+        synchronized(prefetchLock) {
+            val position = segmentPositions[remoteUrl]
+            if (position != null) scheduleWindow(position.segments, position.index + 1)
+        }
     }
 
     private fun scheduleWindow(segments: List<String>, start: Int) {
@@ -333,34 +381,30 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
             if (closed) break
             val url = segments[index]
             if (consumedSegments.contains(url)) continue
-            prefetched.computeIfAbsent(url) {
-                CompletableFuture.supplyAsync({
-                    try {
-                        fetchForPrefetch(url)
-                    } catch (error: IOException) {
-                        throw CompletionException(error)
-                    }
-                }, prefetchWorkers)
-            }
+            // All playlists share one cache budget. If it is full, ordinary streaming takes over.
+            prefetched.offer(url, prefetchWorkers) { fetchForPrefetch(url) }
         }
     }
 
     private fun awaitPrefetch(remoteUrl: String): PrefetchedResponse? {
-        val future = prefetched.remove(remoteUrl) ?: return null
+        val future = prefetched.get(remoteUrl) ?: return null
         return try {
             future.get()
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            null
         } catch (ignored: Exception) {
-            // 预取失败不影响正常下载，当前请求会立即退回普通 OkHttp 流式请求。
+            prefetched.discard(remoteUrl, future)
             null
         }
     }
 
     private fun markSegmentConsumed(remoteUrl: String) {
-        if (!segmentPositions.containsKey(remoteUrl)) return
-        consumedSegments.add(remoteUrl)
-        // 发生直接回源与预取竞态时，及时取消并释放那份不再需要的缓存结果。
-        val duplicate = prefetched.remove(remoteUrl)
-        if (duplicate != null && !duplicate.isDone) duplicate.cancel(true)
+        synchronized(prefetchLock) {
+            if (segmentPositions.containsKey(remoteUrl)) consumedSegments.add(remoteUrl)
+            // Do not release an in-flight cache slot before its worker exits.
+            prefetched.discard(remoteUrl)
+        }
     }
 
     private fun fetchForPrefetch(remoteUrl: String): PrefetchedResponse {
@@ -390,6 +434,8 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
                         bytes.write(buffer, 0, count)
                     }
                 }
+                if (closed || (declaredLength >= 0 && bytes.size().toLong() != declaredLength))
+                    throw IOException("Incomplete HLS prefetch")
                 return PrefetchedResponse(response.code, response.message,
                     response.header("Content-Type") ?: "application/octet-stream",
                     response.header("Accept-Ranges"), response.header("Content-Range"), bytes.toByteArray())
@@ -400,32 +446,33 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
     }
 
     private fun buildRequest(remoteUrl: String, head: Boolean, range: String, skipCapturedHeaders: Boolean): Request {
-        val request = Request.Builder().url(remoteUrl)
+        val destination = requireNotNull(remoteUrl.toHttpUrlOrNull())
+        val request = CredentialScope.scope(Request.Builder().url(destination), destination)
         if (head) request.head()
-        var capturedReferer: String? = null
-        if (!skipCapturedHeaders) {
+        val root = credentialRoot
+        val scoped = root != null && CredentialScope.sameOrigin(root, destination)
+        if (scoped && !skipCapturedHeaders) {
             for ((key, value) in capturedHeaders) {
-                // Referer 统一用下载时传入的完整页面 URL（浏览器播放时就是页面完整地址），
-                // 捕获头里的裸域 Referer（如 https://cn.pornhub.com/）会破坏 CDN 校验。
-                if ("Referer".equals(key, ignoreCase = true)) {
-                    capturedReferer = value
-                    continue
-                }
-                request.header(key, value)
+                if (key.equals("Referer", true)) continue
+                val safe = if (key.equals("Origin", true)) CredentialScope.origin(value) else value
+                if (safe != null) request.header(key, safe)
             }
+            val captured = capturedHeaders.entries.firstOrNull { it.key.equals("Referer", true) }?.value
+            CredentialScope.referer(captured ?: referer, destination)?.let { request.header("Referer", it) }
         }
         if (userAgent.isNotEmpty()) request.header("User-Agent", userAgent)
-        if (cookies.isNotEmpty()) request.header("Cookie", cookies)
-        // 完整页面 Referer 总是设置，不被捕获头的裸域 Referer 覆盖。
-        if (!capturedReferer.isNullOrEmpty()) request.header("Referer", capturedReferer)
-        else if (referer.isNotEmpty()) request.header("Referer", referer)
+        if (scoped && cookies.isNotEmpty()) {
+            val destinationCookies = if (destination == root) cookies
+                else runCatching { CookieManager.getInstance().getCookie(destination.toString()) }.getOrNull().orEmpty()
+            if (destinationCookies.isNotEmpty()) request.header("Cookie", destinationCookies)
+        }
         if (range.isNotEmpty()) request.header("Range", range)
         return request.build()
     }
 
     /**
-     * 复用 WebView 真正播放清单时的安全请求头。Host、Cookie、Range 等由 OkHttp 或专用字段管理，
-     * 防止页面伪造连接级请求头；Origin、客户端提示和 Fetch Metadata 则是部分视频 CDN 的必要校验。
+     * Reuse safe headers from actual WebView playlist playback. OkHttp or dedicated fields manage Host, Cookie and Range,
+     * preventing forged connection-level headers; Origin, client hints and Fetch Metadata are needed by some video CDNs.
      */
     private fun parseCapturedHeaders(serialized: String?) {
         if (serialized.isNullOrEmpty()) return
@@ -478,7 +525,7 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
                 lastGrowthNanos = nowNanos
                 return false
             }
-            // 至少观察三次，避免一次偶发的 CDN 缓存响应被误判为视频结尾。
+            // Observe at least three times to avoid mistaking an occasional cached CDN response for the video's end.
             return observations >= 3 && lastGrowthNanos > 0
                 && nowNanos - lastGrowthNanos >= PLAYLIST_STABLE_NANOS
         }
@@ -506,8 +553,8 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
     private fun resolve(baseUrl: HttpUrl, value: String, fallbackHint: String?): String {
         val resolved = baseUrl.resolve(value)
         if (resolved != null) return urlFor(resolved.toString(), fallbackHint)
-        // 不把 file:、content: 等非 HTTP URI 原样交给 FFmpeg；即使 HLS 后缀策略被放宽，
-        // 子资源也只能经过本机代理访问，不能借恶意播放列表读取应用或系统本地文件。
+        // Never pass file:, content: or other non-HTTP URIs directly to FFmpeg. Even with relaxed HLS suffix policy,
+        // subresources must use the local proxy so malicious playlists cannot access app or system files.
         return "http://127.0.0.1:" + server.localPort + "/invalid/" +
             (fallbackHint ?: "resource.bin")
     }
@@ -517,20 +564,23 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
             || type.lowercase(Locale.ROOT).contains("mpegurl")
 
     private fun decodePath(path: String): String? {
-        val index = path.indexOf("/media/")
-        if (index < 0) return null
-        val encoded = path.substring(index + 7).split("\\?", limit = 2)[0]
-        val suffix = encoded.indexOf('/')
-        val token = if (suffix >= 0) encoded.substring(0, suffix) else encoded
-        return try {
-            String(Base64.decode(token, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING),
-                StandardCharsets.UTF_8)
-        } catch (ignored: IllegalArgumentException) {
-            null
+        if (!path.startsWith("/media/")) return null
+        val token = path.removePrefix("/media/").substringBefore('/')
+        return tokens[token]
+    }
+
+    private fun readBoundedLine(reader: BufferedReader): String? {
+        val line = StringBuilder()
+        while (true) {
+            val ch = reader.read()
+            if (ch == -1) return if (line.isEmpty()) null else line.toString()
+            if (ch == 10) return line.toString().removeSuffix("\r")
+            if (line.length >= 8192) throw IOException("Header line too large")
+            line.append(ch.toChar())
         }
     }
 
-    /** 只暴露通用文件名提示，不把远端路径或鉴权参数泄漏到本地代理 URL。 */
+    /** Expose only generic filename hints, never the remote path or authorization parameters in local proxy URLs. */
     private fun safeFileHint(remoteUrl: String, fallbackHint: String?): String {
         val parsed = remoteUrl.toHttpUrlOrNull() ?: return fallbackHint ?: "resource.bin"
         val path = parsed.encodedPath.lowercase(Locale.ROOT)
@@ -568,10 +618,17 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
         closed = true
         for (call in calls) call.cancel()
         calls.clear()
-        prefetched.clear()
-        segmentPositions.clear()
-        playlistStates.clear()
-        consumedSegments.clear()
+        for (socket in sockets) runCatching { socket.close() }
+        sockets.clear()
+        tokens.clear()
+        urls.clear()
+        synchronized(prefetchLock) {
+            prefetched.close()
+            segmentPositions.clear()
+            playlistSegments.clear()
+            playlistStates.clear()
+            consumedSegments.clear()
+        }
         try {
             server.close()
         } catch (ignored: IOException) { }
@@ -585,14 +642,16 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
         private const val TAG = "ToolboxMediaProxy"
         private val HLS_URI = Pattern.compile("URI=\\\"([^\\\"]+)\\\"")
         /**
-         * HLS 分片本身必须按播放列表顺序交给 FFmpeg，但网络下载可以提前并发进行。
-         * 4 路能覆盖常见移动网络的高延迟，同时不会像一次性提交整张播放列表那样占满内存和连接。
+         * HLS segments must be delivered to FFmpeg in playlist order, but network downloads can run ahead concurrently.
+         * 4-way prefetch covers typical mobile latency without exhausting memory and connections by submitting the full playlist.
          */
         private const val PREFETCH_AHEAD = 8
-        /** 与 OkHttp 媒体调度器保持一致，防止异常页面用大量并发连接耗尽应用线程。 */
+        /** Match the OkHttp media dispatcher to prevent abnormal pages exhausting app threads with concurrent connections. */
         private const val MAX_PROXY_CONNECTIONS = 16
-        private const val MAX_PREFETCH_SEGMENT_BYTES = 16 * 1024 * 1024
-        /** 伪直播点播清单在尾分片至少稳定 30 秒后，才允许把当前快照视为完整视频。 */
+        private const val MAX_PREFETCH_SEGMENT_BYTES = 4 * 1024 * 1024
+        private const val MAX_PLAYLIST_BYTES = 4 * 1024 * 1024
+        private const val MAX_TRACKED_PLAYLISTS = 16
+        /** For pseudo-live VOD, treat a snapshot as complete only after its final segment has been stable for at least 30 seconds. */
         private const val PLAYLIST_STABLE_NANOS = 30_000_000_000L
     }
 }

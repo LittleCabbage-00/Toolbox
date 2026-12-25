@@ -4,7 +4,7 @@ import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
 
-/** 通过常见 root 特征判断设备是否已获取 root 权限。 */
+/** Check common root indicators to determine whether the device is rooted. */
 object CheckRoot {
     @JvmStatic
     fun isDeviceRooted(): Boolean =

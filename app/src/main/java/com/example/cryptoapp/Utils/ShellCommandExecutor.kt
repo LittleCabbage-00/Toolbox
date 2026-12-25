@@ -1,5 +1,8 @@
 package com.example.cryptoapp.Utils
 
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -12,16 +15,18 @@ data class ShellCommandResult(
     val durationMillis: Long
 )
 
-/** 命令执行身份。Shizuku 通常是 shell(uid 2000)，使用 Sui 启动时可能是 root。 */
-enum class ShellExecutionMode(val displayName: String) {
-    APP("应用沙箱"),
-    ROOT("Root"),
-    SHIZUKU("Shizuku")
+/** Command execution identity. Shizuku usually uses shell (uid 2000); Sui may start it as root. */
+enum class ShellExecutionMode(private val titleProvider: () -> String) {
+    APP({ L10n.textOr(R.string.l10n_app_sandbox, "App sandbox") }),
+    ROOT({ "Root" }),
+    SHIZUKU({ "Shizuku" });
+
+    val displayName: String get() = titleProvider()
 }
 
 /**
- * 安全地执行单条 Android Shell 命令。
- * 标准输出与错误输出并行读取，避免缓冲区写满导致死锁；命令超过时限会被强制终止。
+ * Execute a single Android shell command.
+ * Read stdout and stderr concurrently to avoid deadlock from full buffers; forcibly terminate timed-out commands.
  */
 object ShellCommandExecutor {
     fun execute(
@@ -30,7 +35,7 @@ object ShellCommandExecutor {
         mode: ShellExecutionMode,
         timeoutSeconds: Long = 20
     ): ShellCommandResult {
-        require(command.isNotBlank()) { "命令不能为空" }
+        require(command.isNotBlank()) { L10n.textOr(R.string.l10n_command_cannot_be_empty, "Command cannot be empty") }
         if (mode == ShellExecutionMode.SHIZUKU) {
             return ShizukuShellClient.execute(context.applicationContext, command, timeoutSeconds)
         }
@@ -66,9 +71,9 @@ object ShellCommandExecutor {
     }
 
     /**
-     * 解析可用的 su 绝对路径。KernelSU 的 su 位于 /data/adb/ksu/bin，APatch 位于
-     * /data/adb/ap/bin，二者默认不在系统 PATH 中；Magisk 的 su 通常由 PATH 提供。
-     * 所有候选都不存在时兜底回退到裸 "su"，让系统 PATH 决定并自然报错。
+     * Resolve an available absolute su path. KernelSU uses /data/adb/ksu/bin and APatch uses
+     * /data/adb/ap/bin, neither normally on PATH. Magisk su is usually on PATH.
+     * If no candidate exists, fall back to bare "su" so system PATH resolves it or reports an error.
      */
     private fun resolveSuPath(): String {
         val candidates = listOf(

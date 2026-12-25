@@ -1,5 +1,7 @@
 package com.example.cryptoapp.Activities
 
+import com.example.cryptoapp.L10n
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
@@ -80,7 +82,7 @@ import java.util.WeakHashMap
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 轻量多标签浏览器：标签管理、历史、UA、页内查找、分享和隐私清理。 */
+/** Lightweight tabbed browser: tabs, history, UA, find in page, sharing and privacy cleanup. */
 class SearchActivity : BaseActivity() {
     private val tabs = ArrayList<BrowserTab>()
     private lateinit var webContainer: FrameLayout
@@ -100,9 +102,9 @@ class SearchActivity : BaseActivity() {
     private lateinit var historyStore: BrowserHistoryStore
     private var mediaTimelineProbeRunning = false
     private var browserResumed = false
-    // 嗅探收集的解析/过滤/聚合都在这个后台线程执行，主线程只负责发起 evaluateJavascript
-    // 和最终的弹窗渲染。避免数百个 URL 的 JSON 解析与 streamKey 计算阻塞 UI。
-    // 用可空字段而非 by lazy：onDestroy 里只停已创建的线程，不会因访问而强制创建。
+    // Resource detection parsing, filtering and aggregation run on this background thread. The main thread only calls evaluateJavascript
+    // and renders the final dialog, avoiding UI blocking from JSON parsing and streamKey computation for hundreds of URLs.
+    // Use a nullable field instead of by lazy so onDestroy stops only an existing thread without creating one.
     private var sniffThread: HandlerThread? = null
     private var sniffHandler: Handler? = null
     private fun sniffHandler(): Handler {
@@ -127,7 +129,7 @@ class SearchActivity : BaseActivity() {
         else if (!granted) {
             discardPendingTemporary(download)
             pendingDownload = null
-            Toast.makeText(this, "未授予存储权限，无法保存下载文件", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, L10n.text(R.string.l10n_storage_permission_denied_cannot_save_download), Toast.LENGTH_LONG).show()
         }
     }
     private val notificationPermissionLauncher: ActivityResultLauncher<String> = registerForActivityResult(
@@ -138,7 +140,7 @@ class SearchActivity : BaseActivity() {
         else if (!granted) {
             discardPendingTemporary(download)
             pendingDownload = null
-            Toast.makeText(this, "需要通知权限才能显示下载进度及暂停、继续、取消按钮", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, L10n.text(R.string.l10n_notification_permission_is_required_to_display_downl), Toast.LENGTH_LONG).show()
         }
     }
     private val historyLauncher: ActivityResultLauncher<Intent> = registerForActivityResult(
@@ -262,7 +264,9 @@ class SearchActivity : BaseActivity() {
     private fun restoreTab(state: Bundle) {
         val tab = BrowserTab(createWebView())
         tab.url = state.getString("toolbox_url", homeUrl())
-        tab.title = state.getString("toolbox_title", "新标签页")
+        tab.title = state.getString("toolbox_title", "").orEmpty().let {
+            if (L10n.matchesSupportedTranslation(R.string.l10n_new_tab, it)) "" else it
+        }
         tabs.add(tab)
         if (tab.webView.restoreState(state) == null) tab.webView.loadUrl(tab.url)
     }
@@ -309,7 +313,7 @@ class SearchActivity : BaseActivity() {
 
     private fun homeUrl(): String = config.getString(BrowserPreferences.HOME_URL, "https://cn.bing.com")!!
 
-    /** 每个标签均提供独立关闭按钮，最后一个关闭后自动创建主页标签。 */
+    /** Each tab has an individual close button; closing the last tab opens a home tab. */
     private fun showTabs() {
         val scroll = ScrollView(this)
         val list = LinearLayout(this)
@@ -318,9 +322,9 @@ class SearchActivity : BaseActivity() {
         list.setPadding(padding, padding, padding, padding)
         scroll.addView(list)
         val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle("标签页（" + tabs.size + "）").setView(scroll)
-            .setPositiveButton("新建标签") { _, _ -> newTab(homeUrl()) }
-            .setNegativeButton("完成", null).create()
+            .setTitle(L10n.text(R.string.l10n_tabs_count, tabs.size)).setView(scroll)
+            .setPositiveButton(L10n.text(R.string.l10n_new_tab_285)) { _, _ -> newTab(homeUrl()) }
+            .setNegativeButton(L10n.text(R.string.l10n_done), null).create()
         for (tab in ArrayList(tabs)) {
             val row = LinearLayout(this)
             row.gravity = Gravity.CENTER_VERTICAL
@@ -334,7 +338,7 @@ class SearchActivity : BaseActivity() {
             close.text = ""
             close.setIconResource(R.drawable.ic_close_24)
             close.iconPadding = 0
-            close.contentDescription = "关闭标签 " + safeTitle(tab)
+            close.contentDescription = L10n.text(R.string.l10n_close_tab) + safeTitle(tab)
             close.minWidth = 0
             row.addView(close, LinearLayout.LayoutParams(dp(52), dp(52)))
             text.setOnClickListener { switchTo(tab); dialog.dismiss() }
@@ -345,47 +349,47 @@ class SearchActivity : BaseActivity() {
         dialog.show()
     }
 
-    private fun safeTitle(tab: BrowserTab): String = if (tab.title.isBlank()) "新标签页" else tab.title
+    private fun safeTitle(tab: BrowserTab): String = if (tab.title.isBlank()) L10n.text(R.string.l10n_new_tab) else tab.title
 
     private fun showMenu() {
         val actions = arrayOf(
-            BrowserMenuAction("新建标签", R.drawable.ic_add_24) { newTab(homeUrl()) },
-            BrowserMenuAction("关闭标签", R.drawable.ic_close_24) { current?.let { closeTab(it) } },
-            BrowserMenuAction("历史记录", R.drawable.ic_history_24) {
+            BrowserMenuAction(L10n.text(R.string.l10n_new_tab_285), R.drawable.ic_add_24) { newTab(homeUrl()) },
+            BrowserMenuAction(L10n.text(R.string.l10n_close_tab_288), R.drawable.ic_close_24) { current?.let { closeTab(it) } },
+            BrowserMenuAction(L10n.text(R.string.l10n_history), R.drawable.ic_history_24) {
                 historyLauncher.launch(Intent(this, BrowserHistoryActivity::class.java))
             },
-            BrowserMenuAction("添加收藏", R.drawable.ic_bookmark_add_24) { addCurrentFavorite() },
-            BrowserMenuAction("收藏夹", R.drawable.ic_bookmark_24) {
+            BrowserMenuAction(L10n.text(R.string.l10n_add_bookmark), R.drawable.ic_bookmark_add_24) { addCurrentFavorite() },
+            BrowserMenuAction(L10n.text(R.string.l10n_bookmarks_291), R.drawable.ic_bookmark_24) {
                 startActivity(Intent(this, BrowserFavoritesActivity::class.java))
             },
-            BrowserMenuAction("刷新网页", R.drawable.ic_refresh_24) { current?.webView?.reload() },
-            BrowserMenuAction("页内查找", R.drawable.ic_find_in_page_24) { showFindInPage() },
-            BrowserMenuAction("分享网页", R.drawable.ic_share_24) { shareCurrentPage() },
-            BrowserMenuAction("复制链接", R.drawable.ic_link_24) { copyCurrentUrl() },
-            BrowserMenuAction("资源嗅探", R.drawable.ic_video_search_24) { showSniffedResources() },
-            BrowserMenuAction("下载管理", R.drawable.ic_download_24) {
+            BrowserMenuAction(L10n.text(R.string.l10n_refresh_page), R.drawable.ic_refresh_24) { current?.webView?.reload() },
+            BrowserMenuAction(L10n.text(R.string.l10n_find_in_page), R.drawable.ic_find_in_page_24) { showFindInPage() },
+            BrowserMenuAction(L10n.text(R.string.l10n_share_page), R.drawable.ic_share_24) { shareCurrentPage() },
+            BrowserMenuAction(L10n.text(R.string.l10n_copy_link), R.drawable.ic_link_24) { copyCurrentUrl() },
+            BrowserMenuAction(L10n.text(R.string.l10n_resource_detection), R.drawable.ic_video_search_24) { showSniffedResources() },
+            BrowserMenuAction(L10n.text(R.string.l10n_download_manager), R.drawable.ic_download_24) {
                 startActivity(Intent(this, BrowserDownloadsActivity::class.java))
             },
             BrowserMenuAction("User-Agent", R.drawable.ic_language_24) { showUserAgentSettings() },
-            BrowserMenuAction(if (adBlockRules.isEnabled()) "广告拦截：开" else "广告拦截：关", R.drawable.ic_block_24) {
+            BrowserMenuAction(if (adBlockRules.isEnabled()) L10n.text(R.string.l10n_ad_blocking_on) else L10n.text(R.string.l10n_ad_blocking_off), R.drawable.ic_block_24) {
                 val enabled = !adBlockRules.isEnabled()
                 adBlockRules.setEnabled(enabled)
                 current?.webView?.reload()
-                Toast.makeText(this, if (enabled) "已开启网页广告拦截" else "已关闭网页广告拦截", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, if (enabled) L10n.text(R.string.l10n_web_ad_blocking_enabled) else L10n.text(R.string.l10n_web_ad_blocking_disabled), Toast.LENGTH_SHORT).show()
             },
-            BrowserMenuAction("网页信息", R.drawable.ic_info_24) { showPageInfo() },
-            BrowserMenuAction("清理数据", R.drawable.ic_cleaning_24) { confirmClearBrowserData() },
-            BrowserMenuAction("浏览器设置", R.drawable.ic_settings_24) {
+            BrowserMenuAction(L10n.text(R.string.l10n_page_information), R.drawable.ic_info_24) { showPageInfo() },
+            BrowserMenuAction(L10n.text(R.string.l10n_clear_data), R.drawable.ic_cleaning_24) { confirmClearBrowserData() },
+            BrowserMenuAction(L10n.text(R.string.l10n_browser_settings), R.drawable.ic_settings_24) {
                 startActivity(Intent(this, SettingsActivity::class.java))
             },
-            BrowserMenuAction("外部打开", R.drawable.ic_open_in_new_24) { current?.let { openExternal(it.url) } }
+            BrowserMenuAction(L10n.text(R.string.l10n_open_externally), R.drawable.ic_open_in_new_24) { current?.let { openExternal(it.url) } }
         )
         val dialog = BottomSheetDialog(this)
         val sheet = LinearLayout(this)
         sheet.orientation = LinearLayout.VERTICAL
         sheet.setPadding(dp(12), dp(8), dp(12), dp(24))
 
-        // Material 3 底部抽屉把手：弱化容器边界，让面板和网页的层级更清楚。
+        // Material 3 bottom sheet handle softens the container boundary and clarifies the sheet/page hierarchy.
         val handle = View(this)
         val handleBackground = GradientDrawable()
         handleBackground.setColor(themeColor(sheet,
@@ -400,13 +404,13 @@ class SearchActivity : BaseActivity() {
         sheet.addView(handle, handleParams)
 
         val title = TextView(this)
-        title.text = "浏览器功能"
+        title.text = L10n.text(R.string.l10n_browser_features)
         title.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
         title.setPadding(dp(8), 0, dp(8), dp(2))
         sheet.addView(title)
 
         val subtitle = TextView(this)
-        subtitle.text = "快捷操作与网页工具"
+        subtitle.text = L10n.text(R.string.l10n_shortcuts_and_web_tools)
         subtitle.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
         subtitle.setTextColor(themeColor(subtitle,
             com.google.android.material.R.attr.colorOnSurfaceVariant,
@@ -414,7 +418,7 @@ class SearchActivity : BaseActivity() {
         subtitle.setPadding(dp(8), 0, dp(8), dp(12))
         sheet.addView(subtitle)
 
-        // 紧凑宽度使用 4 列；横屏、平板和 HD 大屏自动扩展为 6 列。
+        // Use four columns on compact widths and six on landscape, tablets and large HD screens.
         val menuColumns = if (resources.configuration.screenWidthDp >= 600) 6 else 4
         val grid = LinearLayout(this)
         grid.orientation = LinearLayout.VERTICAL
@@ -433,14 +437,14 @@ class SearchActivity : BaseActivity() {
                     val action = actions[actionIndex]
                     tile = createBrowserMenuTile(action)
                     tile.setOnClickListener { view ->
-                        // 先展示触控反馈，再打开下一个页面或对话框。
+                        // Show touch feedback before opening the next page or dialog.
                         view.postDelayed({
                             if (!isFinishing) dialog.dismiss()
                             action.command()
                         }, 90L)
                     }
                 } else {
-                    // 最后一行补空白占位，保证所有实际项目仍与前几行严格等宽。
+                    // Fill the last row with blank placeholders to keep all real items exactly as wide as earlier rows.
                     tile = View(this)
                 }
                 val tileParams = LinearLayout.LayoutParams(0, dp(88), 1f)
@@ -451,7 +455,7 @@ class SearchActivity : BaseActivity() {
         dialog.setContentView(sheet)
         dialog.behavior.setSkipCollapsed(true)
         dialog.setOnShowListener {
-            // 平板横屏的自动 peekHeight 通常只够显示一行，功能面板必须完整展开。
+            // Automatic peekHeight on landscape tablets usually shows only one row; fully expand the feature panel.
             dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
             sheet.translationY = dp(20).toFloat()
             sheet.alpha = 0f
@@ -461,8 +465,8 @@ class SearchActivity : BaseActivity() {
     }
 
     /**
-     * 创建统一的 Material 3 快捷操作单元。48dp 色调容器保证视觉一致，
-     * 但整块 88dp 单元都可点击，兼顾美观和无障碍触控面积。
+     * Shared Material 3 shortcut tile: the 48dp tonal container keeps the visuals consistent,
+     * while the whole 88dp tile is clickable for accessibility.
      */
     private fun createBrowserMenuTile(action: BrowserMenuAction): View {
         val tile = LinearLayout(this)
@@ -515,8 +519,8 @@ class SearchActivity : BaseActivity() {
     }
 
     /**
-     * 安全读取主题颜色。部分厂商 ROM 会叠加主题，旧 Material Components 主题也可能
-     * 缺少 Material 3 令牌；使用显式回退色可避免仅因视觉属性缺失导致页面崩溃。
+     * Read theme colors safely. Some ROMs overlay themes, and older Material Components themes may
+     * lack Material 3 tokens; explicit fallback colors prevent crashes due to missing visual attributes.
      */
     private fun themeColor(view: View, attribute: Int, fallbackColor: Int): Int =
         MaterialColors.getColor(view.context, attribute,
@@ -526,10 +530,10 @@ class SearchActivity : BaseActivity() {
         val tab = current ?: return
         val added = favoriteStore.add(safeTitle(tab), tab.url)
         renderBookmarkBar()
-        Toast.makeText(this, if (added) "已加入收藏夹" else "已更新收藏", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (added) L10n.text(R.string.l10n_added_to_bookmarks) else L10n.text(R.string.l10n_bookmark_updated_309), Toast.LENGTH_SHORT).show()
     }
 
-    /** 渲染紧凑书签栏。名称最多四个字符，完整标题仍保留在收藏管理页。 */
+    /** Render a compact bookmark bar. Show at most four characters per name; full titles remain in bookmark management. */
     private fun renderBookmarkBar() {
         if (!::bookmarkBar.isInitialized) return
         val visible = config.getBoolean(BrowserPreferences.SHOW_BOOKMARK_BAR, false)
@@ -537,7 +541,7 @@ class SearchActivity : BaseActivity() {
         if (!visible) return
         bookmarkItems.removeAllViews()
         val favorites = favoriteStore.getAll()
-        // 根目录网址直接显示；已归类的网址只通过其文件夹入口访问，避免书签栏无限变长。
+        // Show root URLs directly and grouped URLs only under their folders to avoid an unbounded bookmark bar.
         favorites.filter { it.folderId == null }.forEach { item ->
             val chip = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -566,13 +570,13 @@ class SearchActivity : BaseActivity() {
         }
     }
 
-    /** 文件夹使用色调容器，与普通网址的平面项目明确区分，贴近桌面 Chrome 书签栏。 */
+    /** Use tonal folder containers distinct from flat URL items, similar to desktop Chrome bookmarks. */
     private fun createBookmarkFolderChip(folder: BrowserFavoriteFolder): View {
         val card = MaterialCardView(this).apply {
             radius = dp(10).toFloat(); cardElevation = 0f; strokeWidth = 0
             setCardBackgroundColor(themeColor(this,
                 com.google.android.material.R.attr.colorSecondaryContainer, R.color.browser_secondary_container))
-            isClickable = true; contentDescription = "书签文件夹：${folder.name}"
+            isClickable = true; contentDescription = L10n.text(R.string.l10n_bookmark_folder, folder.name)
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -612,12 +616,12 @@ class SearchActivity : BaseActivity() {
     private fun showSniffedResources() {
         val target = current ?: return
         if (mediaTimelineProbeRunning) {
-            Toast.makeText(this, "正在模拟全时间轴请求，请稍候", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, L10n.text(R.string.l10n_simulating_full_timeline_requests_please_wait), Toast.LENGTH_SHORT).show()
             return
         }
         mediaTimelineProbeRunning = true
-        Toast.makeText(this, "正在探测网页媒体请求，约需 2 秒…", Toast.LENGTH_LONG).show()
-        // 幂等重挂网络捕获：即使页面加载后替换过 fetch/XHR，探测前也能补上，不影响既有逻辑。
+        Toast.makeText(this, L10n.text(R.string.l10n_detecting_media_requests_this_takes_about_2_seconds), Toast.LENGTH_LONG).show()
+        // Reinstall network capture idempotently before detection, even after page code replaces fetch/XHR.
         target.webView.evaluateJavascript(NET_CAPTURE_INSTALL, null)
         target.webView.evaluateJavascript(mediaTimelineProbeScript()) { started ->
             val delay = if ("true" == started) 2_200L else 0L
@@ -626,8 +630,8 @@ class SearchActivity : BaseActivity() {
     }
 
     /**
-     * 仅通过带凭据的小范围网络请求补充捕获候选清单，不创建 MediaCodec，也不改变网页播放器。
-     * 硬件解码器实例数远小于设备内存容量；用隐藏 video 反复 seek/play 会直接耗尽解码器。
+     * Use only small credentialed requests to supplement captured playlist candidates; do not create MediaCodec or alter playback.
+     * Hardware decoder counts are far more limited than memory; repeated seek/play with hidden video exhausts decoders.
      */
     private fun mediaTimelineProbeScript(): String {
         return "(()=>{" +
@@ -651,9 +655,9 @@ class SearchActivity : BaseActivity() {
             return
         }
         target.webView.evaluateJavascript(
-            // 在 JS 端就用媒体正则过滤，只把媒体 URL 序列化回 Java——之前把页面上所有
-            // performance 条目和属性值（数百个）整体打包，跨桥拷贝与 JSON 解析全压在主线程，
-            // 这是嗅探后卡顿的主要来源之一。
+            // Filter media URLs with a regex in JS and serialize only those back to Java. Previously all
+            // performance entries and attributes were bundled, leaving hundreds of bridge copies and JSON parsing on the UI thread.
+            // This was a major cause of stutter after resource detection.
             "(()=>{const R=/\\.(?:m3u8|mpd|mp4|mkv|webm|flv|mp3|m4a|aac|flac|ogg|ts|m4s|m2ts|cmfv|cmfa)(?:[?#]|$)/i;" +
                 "const norm=u=>{try{return new URL(u,location.href).href}catch(e){return ''}};" +
                 "const found=[],playing=[];const add=(l,u)=>{u=norm(u);if(u&&R.test(u))l.push(u)};" +
@@ -674,20 +678,18 @@ class SearchActivity : BaseActivity() {
                     runOnUiThread { if (current == target) showResourceList() }
                     return@evaluateJavascript
                 }
-                // 解析、去重、聚合、排序全部移到后台线程，主线程只做最后弹窗。
+                // Parse, deduplicate, aggregate and sort in the background; the main thread only shows the final dialog.
                 sniffHandler().post {
                     try {
-                        // evaluateJavascript 返回值格式随 WebView/Chromium 版本不同：
-                        // - 标准行为：脚本返回字符串时会被再次 JSON 编码，得到外层带引号、内层转义的字面量；
-                        // - 部分版本：直接返回 JSON 对象字面量。
-                        // 两种都兼容，避免任一版本下嗅探结果全部丢失。
+                        // evaluateJavascript return formats differ across WebView/Chromium versions:
+                        // - Standard: a returned string is JSON-encoded again, with outer quotes and escaped inner content;
+                        // - Some versions return a JSON object literal directly.
+                        // Support both formats to prevent losing all detected results on either version.
                         val object_ = if (raw.startsWith("{")) {
-                            Log.d(TAG, "collect: object literal, prefix=" + raw.take(120))
                             JSONObject(raw)
                         } else {
-                            // 与 resolveTouchedImageUrl 一致：先经 JSONArray 剥离字符串字面量，再解析对象。
+                            // As in resolveTouchedImageUrl, unwrap the string literal through JSONArray before parsing the object.
                             val payload = JSONArray("[" + raw + "]").optString(0, "")
-                            Log.d(TAG, "collect: string literal, prefix=" + payload.take(120))
                             JSONObject(payload)
                         }
                         val urls = object_.optJSONArray("urls")
@@ -712,7 +714,7 @@ class SearchActivity : BaseActivity() {
                         if (playing != null && playing.length() > 0) {
                             markCurrentPlayback(target, playing.optString(0))
                         }
-                        // 网络捕获到的 URL 与 DOM 扫描共用 recordResource 去重，最后统一进资源列表。
+                        // Deduplicate captured network URLs and DOM scan URLs together through recordResource into one resource list.
                         val net = object_.optJSONArray("net")
                         var netCount = 0
                         var netMediaMatch = 0
@@ -738,9 +740,9 @@ class SearchActivity : BaseActivity() {
                                 ") resources=" + target.resources.size)
                         }
                     } catch (t: Throwable) {
-                        Log.w(TAG, "collect parse failed, raw=" + raw.take(300), t)
+                        Log.w(TAG, "collect parse failed")
                     }
-                    // 聚合与排序同样放后台，仅把结果和是否正在播放标志交给主线程弹窗。
+                    // Aggregate and sort in the background; pass only results and the playing flag to the main-thread dialog.
                     val resources: MutableList<MediaResourceAggregator.Resource>
                     synchronized(target.resources) {
                         resources = ArrayList(MediaResourceAggregator.aggregate(target.resources))
@@ -755,7 +757,7 @@ class SearchActivity : BaseActivity() {
             })
     }
 
-    /** 脚本无返回值时的回退：直接按现有资源弹窗（此时页面可能尚未加载完成）。 */
+    /** If the script returns nothing, show existing resources directly; the page may not have finished loading. */
     private fun showResourceList() {
         val tab = current ?: return
         val resources: MutableList<MediaResourceAggregator.Resource>
@@ -765,55 +767,55 @@ class SearchActivity : BaseActivity() {
         showResourceList(resources, false)
     }
 
-    /** 渲染资源列表弹窗；resources 与 playingFirst 已在后台线程准备好，这里只做 UI。 */
+    /** Render the resource dialog; resources and playingFirst were prepared in the background. */
     private fun showResourceList(
         resources: List<MediaResourceAggregator.Resource>,
         playingFirst: Boolean
     ) {
         if (resources.isEmpty()) {
-            Toast.makeText(this, "暂未嗅探到音视频资源，可先播放网页媒体后重试", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, L10n.text(R.string.l10n_no_audio_or_video_resources_detected_play_media_on_t), Toast.LENGTH_LONG).show()
             return
         }
         val labels = arrayOfNulls<String>(resources.size)
         for (i in resources.indices) {
             val resource = resources[i]
-            var value = if (resource.isReady()) resource.url!! else "尚未捕获 m3u8 播放列表"
+            var value = if (resource.isReady()) resource.url!! else L10n.text(R.string.l10n_no_m3u8_playlist_captured_yet)
             if (value.length > 82) value = value.substring(0, 82) + "…"
             labels[i] = if (resource.hls) {
-                val details = if (resource.segmentCount > 0) " · 已识别视频分片" else ""
+                val details = if (resource.segmentCount > 0) L10n.text(R.string.l10n_video_segments_detected) else ""
                 resource.typeLabel + details + "\n" + value
             } else {
                 resource.typeLabel + "\n" + value
             }
-            if (i == 0 && playingFirst) labels[i] = "▶ 正在播放 · " + labels[i]
+            if (i == 0 && playingFirst) labels[i] = L10n.text(R.string.l10n_playing) + labels[i]
         }
-        MaterialAlertDialogBuilder(this).setTitle("嗅探到的资源（" + resources.size + "）")
+        MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_detected_resources_count, resources.size))
             .setItems(labels) { _, index ->
                 val resource = resources[index]
                 if (resource.isReady()) {
                     showResourceActions(resource.url!!, fallbackDirectUrls(resources, resource))
                 } else {
                     Toast.makeText(this,
-                        "已将分片合并显示；请继续播放几秒，捕获 m3u8 清单后即可完整下载并转为 MP4",
+                        L10n.text(R.string.l10n_segments_have_been_grouped_continue_playback_for_a_f),
                         Toast.LENGTH_LONG).show()
                 }
             }
-            .setNegativeButton("关闭", null).show()
+            .setNegativeButton(L10n.text(R.string.l10n_close), null).show()
     }
 
     /**
-     * 把正在播放的媒体排到列表最前。判定优先级：
-     * 1) JS 探测到的未暂停 video/audio 的 src（MSE/blob 播放时拿不到真实地址，自然跳过）；
-     * 2) 该流最近仍被 WebView 请求——HLS 分片/直链 range 持续拉流，预览片等一次性请求必然更旧；
-     * 3) 回退到原有 HLS 优先、就绪优先、分片数优先排序。
+     * Move currently playing media to the top. Detection priority:
+     * 1) src of unpaused video/audio detected by JS (skip MSE/blob playback without a real URL);
+     * 2) the stream most recently requested by WebView; ongoing HLS/range requests are newer than one-off previews;
+     * 3) fall back to HLS, readiness, then segment count ordering.
      */
     private fun sortResourcesByPlayback(
         resources: MutableList<MediaResourceAggregator.Resource>, tab: BrowserTab) {
         val playingKey = tab.currentPlaybackKey
         val seen = HashMap<String, Long>()
         synchronized(tab.mediaLastSeen) { seen.putAll(tab.mediaLastSeen) }
-        // 比较器会被调用 O(n log n) 次，若每次比较都临时算 streamKey，会重复 URI 解析与正则匹配；
-        // 这里为每个资源预计算一次 key，比较时只做 HashMap 查表。
+        // The comparator runs O(n log n) times; recomputing streamKey each time repeats URI parsing and regex matching.
+        // Precompute one key per resource so comparisons use only HashMap lookups.
         val keys = HashMap<MediaResourceAggregator.Resource, String>(resources.size * 2)
         for (resource in resources) keys[resource] = streamKeyOf(resource)
         resources.sortWith(Comparator { a, b ->
@@ -853,7 +855,7 @@ class SearchActivity : BaseActivity() {
         return lastSeen != null && lastSeen > 0L
     }
 
-    /** 记录 JS 探测到的正在播放媒体；仅接受真实 HTTP(S) 地址，blob 等虚拟地址直接忽略。 */
+    /** Record media detected as playing by JS, accepting only real HTTP(S) URLs and ignoring virtual blob URLs. */
     private fun markCurrentPlayback(tab: BrowserTab, url: String) {
         val lower = url.lowercase(Locale.ROOT)
         if (!lower.startsWith("http://") && !lower.startsWith("https://")) return
@@ -862,7 +864,7 @@ class SearchActivity : BaseActivity() {
         tab.currentPlaybackKey = key
     }
 
-    /** 用户选中 HLS 流时，把同列表里已就绪的直链媒体作为失败回退候选；直链本身不再回退。 */
+    /** When the user selects HLS, use ready direct media in the same list as fallback candidates; direct links have no further fallback. */
     private fun fallbackDirectUrls(all: List<MediaResourceAggregator.Resource>,
                                   picked: MediaResourceAggregator.Resource): Array<String> {
         if (!picked.hls) return arrayOf()
@@ -880,24 +882,24 @@ class SearchActivity : BaseActivity() {
         val format = config.getString(
             if (audio) BrowserPreferences.SNIFF_AUDIO_FORMAT else BrowserPreferences.SNIFF_VIDEO_FORMAT,
             if (audio) "mp3" else "mp4")!!
-        val actions = arrayOf("下载并自动转换为 " + format.uppercase(Locale.ROOT),
-            "手动选择 FFmpeg 格式", "复制资源地址")
-        MaterialAlertDialogBuilder(this).setTitle("资源操作").setItems(actions) { _, which ->
+        val actions = arrayOf(L10n.text(R.string.l10n_download_and_automatically_convert_to) + format.uppercase(Locale.ROOT),
+            L10n.text(R.string.l10n_select_ffmpeg_format_manually), L10n.text(R.string.l10n_copy_resource_url))
+        MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_resource_actions)).setItems(actions) { _, which ->
             if (which == 0) requestMediaDownload(url, format, fallbackUrls)
             else if (which == 1) startActivity(Intent(this, MediaTranscodeActivity::class.java)
                 .putExtra(MediaTranscodeActivity.EXTRA_SOURCE_URL, url)
                 .putExtra(MediaTranscodeActivity.EXTRA_REFERER, current?.url.orEmpty()))
             else {
                 (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                    .setPrimaryClip(ClipData.newPlainText("网页资源", url))
-                Toast.makeText(this, "资源地址已复制", Toast.LENGTH_SHORT).show()
+                    .setPrimaryClip(ClipData.newPlainText(L10n.text(R.string.l10n_web_resource), url))
+                Toast.makeText(this, L10n.text(R.string.l10n_resource_url_copied), Toast.LENGTH_SHORT).show()
             }
         }.show()
     }
 
     private fun isAudioResource(url: String): Boolean {
-        // split("\\?", limit=2) 在 Kotlin 是字面子串分割（按反斜杠+问号），不是正则，
-        // 查询串切不掉会导致带签名的 .m3u8/.mp3 无法匹配；统一改用 substringBefore('?')。
+        // Kotlin split("\\?", limit=2) splits a literal backslash/question-mark substring, not a regular expression;
+        // signed .m3u8/.mp3 URLs fail to match if the query remains. Use substringBefore('?') consistently.
         val clean = url.lowercase(Locale.ROOT).substringBefore('?')
         return clean.endsWith(".mp3") || clean.endsWith(".m4a") || clean.endsWith(".aac")
             || clean.endsWith(".flac") || clean.endsWith(".ogg") || clean.endsWith(".wav")
@@ -906,7 +908,7 @@ class SearchActivity : BaseActivity() {
     private fun requestMediaDownload(url: String, format: String, fallbackUrls: Array<String>) {
         val tab = current
         if (tab == null || tab.webView == null) {
-            Toast.makeText(this, "当前网页已关闭，请重新嗅探", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, L10n.text(R.string.l10n_the_page_has_closed_run_resource_detection_again), Toast.LENGTH_SHORT).show()
             return
         }
         val name = "web_media_" + System.currentTimeMillis() + "." + format
@@ -919,10 +921,10 @@ class SearchActivity : BaseActivity() {
         }
         val download = PendingDownload(url, tab.webView.settings.userAgentString,
             "", "", name, mime, true, format, tab.url, "", capturedHeaders(url), fallbackUrls)
-        MaterialAlertDialogBuilder(this).setTitle("下载并自动转换？")
-            .setMessage("输出：" + name + "\n格式：" + format.uppercase(Locale.ROOT) +
-                "\n位置：Download/Toolbox\n\n任务会显示在应用下载管理和通知中。")
-            .setNegativeButton("取消", null).setPositiveButton("开始") { _, _ -> requestDownload(download) }
+        MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_download_and_convert_automatically))
+            .setMessage(L10n.text(R.string.l10n_output) + name + L10n.text(R.string.l10n_format) + format.uppercase(Locale.ROOT) +
+                L10n.text(R.string.l10n_location_download_toolbox_task_progress_appears_in_t))
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null).setPositiveButton(L10n.text(R.string.l10n_start)) { _, _ -> requestDownload(download) }
             .show()
     }
 
@@ -932,8 +934,8 @@ class SearchActivity : BaseActivity() {
     }
 
     /**
-     * 只操作 tab 的同步数据结构，不触碰 WebView，可在后台线程安全调用。
-     * shouldInterceptRequest 与后台嗅探收集共用，保证两条链路统一去重。
+     * Operate only on synchronized tab data, never WebView, so this is safe on background threads.
+     * shouldInterceptRequest and background detection share the same deduplication logic.
      */
     private fun recordResourceTo(tab: BrowserTab, url: String) {
         if (url.isEmpty()) return
@@ -941,13 +943,13 @@ class SearchActivity : BaseActivity() {
         synchronized(tab.resources) {
             val streamKey = MediaResourceAggregator.streamKey(url)
             if (MediaResourceAggregator.isHlsManifest(url)) {
-                // 同一视频只保存最后捕获的清单，CDN 刷新签名不会无限增加记录。
+                // Keep only the last captured playlist for each video; CDN signature refreshes must not grow records indefinitely.
                 tab.resources.removeAll { existing ->
                     MediaResourceAggregator.isHlsManifest(existing)
                         && streamKey == MediaResourceAggregator.streamKey(existing)
                 }
             } else if (MediaResourceAggregator.isHlsSegment(url)) {
-                // 分片只用于判断哪一组是正在播放的主视频，不需要保存成百上千个 URL。
+                // Segments identify which group is currently playing; do not retain hundreds or thousands of URLs.
                 var samples = 0
                 val iterator = tab.resources.iterator()
                 while (iterator.hasNext()) {
@@ -980,9 +982,9 @@ class SearchActivity : BaseActivity() {
     }
 
     private fun isMediaResourceUrl(url: String): Boolean {
-        // 关键修复：split("\\?", limit=2) 在 Kotlin 是字面子串分割（按"反斜杠+问号"），
-        // 不是正则，带 ?auth_key= 的 m3u8 查询串切不掉，endsWith(".m3u8") 永远 false，
-        // 这正是嗅探 HLS 一直为空、连 URL 都进不了 resources 的根因。改用 substringBefore('?')。
+        // Key fix: Kotlin split("\\?", limit=2) splits a literal backslash/question-mark substring,
+        // not a regex, so an m3u8 with ?auth_key= keeps its query and endsWith(".m3u8") is false.
+        // This caused empty HLS detection results; use substringBefore('?').
         val clean = url.lowercase(Locale.ROOT).substringBefore('?')
         return clean.endsWith(".m3u8") || clean.endsWith(".mpd") || clean.endsWith(".mp4")
             || clean.endsWith(".mkv") || clean.endsWith(".webm") || clean.endsWith(".flv")
@@ -1007,10 +1009,10 @@ class SearchActivity : BaseActivity() {
     private fun showFindInPage() {
         if (current == null) return
         val editor = dialogEditor("")
-        editor.hint = "输入网页内文字"
-        MaterialAlertDialogBuilder(this).setTitle("在网页中查找").setView(editor)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("查找") { _, _ -> current!!.webView.findAllAsync(editor.text.toString()) }
+        editor.hint = L10n.text(R.string.l10n_enter_text_to_find_on_the_page)
+        MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_find_in_page_331)).setView(editor)
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null)
+            .setPositiveButton(L10n.text(R.string.l10n_find)) { _, _ -> current!!.webView.findAllAsync(editor.text.toString()) }
             .show()
     }
 
@@ -1018,39 +1020,39 @@ class SearchActivity : BaseActivity() {
         val tab = current ?: return
         val share = Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_SUBJECT, safeTitle(tab)).putExtra(Intent.EXTRA_TEXT, tab.url)
-        startActivity(Intent.createChooser(share, "分享网页"))
+        startActivity(Intent.createChooser(share, L10n.text(R.string.l10n_share_page)))
     }
 
     private fun copyCurrentUrl() {
         val tab = current ?: return
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-            .setPrimaryClip(ClipData.newPlainText("网页链接", tab.url))
-        Toast.makeText(this, "链接已复制", Toast.LENGTH_SHORT).show()
+            .setPrimaryClip(ClipData.newPlainText(L10n.text(R.string.l10n_page_link), tab.url))
+        Toast.makeText(this, L10n.text(R.string.l10n_link_copied), Toast.LENGTH_SHORT).show()
     }
 
     private fun showPageInfo() {
         val tab = current ?: return
-        MaterialAlertDialogBuilder(this).setTitle("网页信息")
-            .setMessage("标题：" + safeTitle(tab) + "\n\n地址：" + tab.url +
-                "\n\n连接：" + (if (tab.url.startsWith("https://")) "HTTPS" else "非 HTTPS"))
-            .setPositiveButton("关闭", null).show()
+        MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_page_information))
+            .setMessage(L10n.text(R.string.l10n_title) + safeTitle(tab) + L10n.text(R.string.l10n_url_336) + tab.url +
+                L10n.text(R.string.l10n_connection) + (if (tab.url.startsWith("https://")) "HTTPS" else L10n.text(R.string.l10n_not_https)))
+            .setPositiveButton(L10n.text(R.string.l10n_close), null).show()
     }
 
     private fun confirmClearBrowserData() {
-        MaterialAlertDialogBuilder(this).setTitle("清理浏览数据？")
-            .setMessage("将清除 Cookie、缓存和网页本地存储，不删除历史记录。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("清理") { _, _ ->
+        MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_clear_browsing_data))
+            .setMessage(L10n.text(R.string.l10n_this_clears_cookies_cache_and_local_web_storage_but))
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null)
+            .setPositiveButton(L10n.text(R.string.l10n_clear_341)) { _, _ ->
                 CookieManager.getInstance().removeAllCookies(null)
                 CookieManager.getInstance().flush()
                 WebStorage.getInstance().deleteAllData()
                 for (tab in tabs) tab.webView.clearCache(true)
-                Toast.makeText(this, "浏览数据已清理", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, L10n.text(R.string.l10n_browsing_data_cleared), Toast.LENGTH_SHORT).show()
             }.show()
     }
 
     private fun showUserAgentSettings() {
-        val choices = arrayOf("移动端", "桌面端", "自定义")
+        val choices = arrayOf(L10n.text(R.string.l10n_mobile), L10n.text(R.string.l10n_desktop), L10n.text(R.string.l10n_custom))
         val currentMode = effectiveUserAgentMode()
         val selected = when (currentMode) {
             UA_DESKTOP -> 1
@@ -1058,7 +1060,7 @@ class SearchActivity : BaseActivity() {
             else -> 0
         }
         MaterialAlertDialogBuilder(this)
-            .setTitle("User-Agent（当前：${userAgentModeName(currentMode)}）")
+            .setTitle(L10n.text(R.string.l10n_user_agent_current, userAgentModeName(currentMode)))
             .setSingleChoiceItems(choices, selected) { dialog, which ->
             when (which) {
                 0 -> applyUserAgentMode(UA_MOBILE, null)
@@ -1071,9 +1073,9 @@ class SearchActivity : BaseActivity() {
 
     private fun showCustomUserAgent() {
         val editor = dialogEditor(browserState.getString(KEY_CUSTOM_UA, "")!!)
-        MaterialAlertDialogBuilder(this).setTitle("自定义 User-Agent").setView(editor)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("应用") { _, _ ->
+        MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_custom_user_agent)).setView(editor)
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null)
+            .setPositiveButton(L10n.text(R.string.l10n_apply)) { _, _ ->
                 applyUserAgentMode(UA_CUSTOM, editor.text.toString().trim())
             }.show()
     }
@@ -1095,12 +1097,12 @@ class SearchActivity : BaseActivity() {
             applySettings(tab.webView)
             tab.webView.reload()
         }
-        Toast.makeText(this, "已切换为${userAgentModeName(mode)}，网页正在重新加载", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, L10n.text(R.string.l10n_switched_to_reloading_page, userAgentModeName(mode)), Toast.LENGTH_SHORT).show()
     }
 
     /**
-     * 不从 WebView UA 中简单删除 Mobile：其中仍含 Android / wv 等移动端标记，
-     * 站点会继续返回移动页面。桌面与移动模式均使用完整的浏览器 UA。
+     * Do not merely remove Mobile from the WebView UA; Android/wv indicators remain and sites still serve mobile pages.
+     * Desktop and mobile modes both use complete browser User-Agents.
      */
     private fun resolvedUserAgent(): String {
         return when (effectiveUserAgentMode()) {
@@ -1111,7 +1113,7 @@ class SearchActivity : BaseActivity() {
         }
     }
 
-    /** 旧版本的“跟随软件设置”无明确入口，迁移时统一回退为移动端。 */
+    /** Migrate the old undefined "Follow app settings" mode to mobile. */
     private fun effectiveUserAgentMode(): String =
         browserState.getString(KEY_UA_MODE, UA_MOBILE)
             ?.takeIf { it != UA_DEFAULT } ?: UA_MOBILE
@@ -1129,10 +1131,10 @@ class SearchActivity : BaseActivity() {
             ?.groupValues?.getOrNull(1) ?: "131.0.0.0"
 
     private fun userAgentModeName(mode: String): String = when (mode) {
-        UA_MOBILE -> "移动端 UA"
-        UA_DESKTOP -> "桌面端 UA"
-        UA_CUSTOM -> "自定义 UA"
-        else -> "移动端 UA"
+        UA_MOBILE -> L10n.text(R.string.l10n_mobile_ua)
+        UA_DESKTOP -> L10n.text(R.string.l10n_desktop_ua)
+        UA_CUSTOM -> L10n.text(R.string.l10n_custom_ua)
+        else -> L10n.text(R.string.l10n_mobile_ua)
     }
 
     private fun updateNavigation() {
@@ -1140,7 +1142,7 @@ class SearchActivity : BaseActivity() {
         back.isEnabled = tab != null && tab.webView.canGoBack()
         forward.isEnabled = tab != null && tab.webView.canGoForward()
         tabCount.text = tabs.size.toString()
-        tabButton.contentDescription = "标签页，当前 " + tabs.size + " 个"
+        tabButton.contentDescription = L10n.text(R.string.l10n_tabs_currently) + tabs.size + L10n.text(R.string.l10n_open)
     }
 
     private fun openExternal(url: String) {
@@ -1148,17 +1150,17 @@ class SearchActivity : BaseActivity() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (error: ActivityNotFoundException) {
-            Toast.makeText(this, "没有应用可以打开此链接", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, L10n.text(R.string.l10n_no_app_can_open_this_link), Toast.LENGTH_SHORT).show()
         }
     }
 
-    /** 下载前展示解析结果，让用户确认文件名、文件类型和固定保存目录。 */
+    /** Show resolved file name, type and fixed save directory for confirmation before downloading. */
     private fun prepareDownload(
         url: String, userAgent: String, disposition: String?, mimeType: String?, length: Long) {
         val resolvedUrl = resolveDownloadUrl(url)
         if (resolvedUrl != null && resolvedUrl.startsWith(PAGE_DATA_PREFIX)) {
             if (current == null) {
-                Toast.makeText(this, "网页已关闭，无法读取内嵌图片", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, L10n.text(R.string.l10n_page_closed_cannot_read_embedded_image), Toast.LENGTH_LONG).show()
             } else {
                 extractPageDataImage(current!!.webView, resolvedUrl.substring(PAGE_DATA_PREFIX.length), userAgent)
             }
@@ -1170,37 +1172,37 @@ class SearchActivity : BaseActivity() {
         }
         if (resolvedUrl != null && resolvedUrl.startsWith("blob:")) {
             if (current == null) {
-                Toast.makeText(this, "网页已关闭，无法读取临时图片", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, L10n.text(R.string.l10n_page_closed_cannot_read_temporary_image), Toast.LENGTH_LONG).show()
             } else {
                 extractBlobImage(current!!.webView, resolvedUrl, userAgent)
             }
             return
         }
         if (resolvedUrl == null || !(resolvedUrl.startsWith("http://") || resolvedUrl.startsWith("https://"))) {
-            Toast.makeText(this, "暂不支持此类型的下载链接", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, L10n.text(R.string.l10n_this_type_of_download_link_is_not_yet_supported), Toast.LENGTH_LONG).show()
             return
         }
         val info = BrowserDownloadResolver.resolve(resolvedUrl, disposition, mimeType)
         val referer = if (current == null || current!!.webView.url == null) "" else current!!.webView.url.toString()
         val download = PendingDownload(resolvedUrl, userAgent, disposition ?: "", mimeType ?: "",
             info.fileName, info.mimeType, false, "", referer, "", capturedHeaders(resolvedUrl))
-        val size = if (length > 0) readableSize(length) else "未知"
+        val size = if (length > 0) readableSize(length) else L10n.text(R.string.l10n_unknown)
         MaterialAlertDialogBuilder(this)
-            .setTitle("下载文件？")
-            .setMessage("文件：" + download.fileName + "\n类型：" + download.mimeType +
-                "\n大小：" + size + "\n位置：Download/Toolbox")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("下载") { _, _ -> requestDownload(download) }
+            .setTitle(L10n.text(R.string.l10n_download_file))
+            .setMessage(L10n.text(R.string.l10n_file) + download.fileName + L10n.text(R.string.l10n_type) + download.mimeType +
+                L10n.text(R.string.l10n_size) + size + L10n.text(R.string.l10n_location_download_toolbox))
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null)
+            .setPositiveButton(L10n.text(R.string.l10n_download)) { _, _ -> requestDownload(download) }
             .show()
     }
 
     private fun extractDataImage(dataUrl: String, userAgent: String) {
-        Toast.makeText(this, "正在提取网页图片…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, L10n.text(R.string.l10n_extracting_image_from_page), Toast.LENGTH_SHORT).show()
         Thread(Runnable {
             var temporary: File? = null
             try {
                 val comma = dataUrl.indexOf(',')
-                if (comma < 0) throw IllegalArgumentException("无效的 data 图片")
+                if (comma < 0) throw IllegalArgumentException(L10n.text(R.string.l10n_invalid_data_uri_image))
                 val metadata = dataUrl.substring(5, comma)
                 var mime = metadata.split(";", limit = 2)[0]
                 if (mime.isEmpty()) mime = "image/png"
@@ -1208,7 +1210,7 @@ class SearchActivity : BaseActivity() {
                 temporary = File.createTempFile("toolbox-web-image-", ".part", cacheDir)
                 FileOutputStream(temporary).use { output ->
                     if (metadata.lowercase(Locale.ROOT).contains(";base64")) {
-                        // 不再同时持有 Base64 字符串、ASCII 副本和完整解码字节，避免大图瞬时占用过高。
+                        // Avoid retaining the Base64 string, ASCII copy and decoded bytes simultaneously to limit large-image memory use.
                         Base64InputStream(StringAsciiInputStream(payload), Base64.DEFAULT).use { decoded ->
                             val buffer = ByteArray(64 * 1024)
                             while (true) {
@@ -1229,21 +1231,21 @@ class SearchActivity : BaseActivity() {
                 val message = error.localizedMessage
                 runOnUiThread {
                     Toast.makeText(this,
-                        "图片提取失败：" + (message ?: "数据格式不受支持"), Toast.LENGTH_LONG).show()
+                        L10n.text(R.string.l10n_image_extraction_failed) + (message ?: L10n.text(R.string.l10n_unsupported_data_format)), Toast.LENGTH_LONG).show()
                 }
             }
         }, "web-data-image").start()
     }
 
-    /** 将保存在页面 JavaScript 状态中的大型 data URI 转成 blob，再沿用可靠的分块读取通道。 */
+    /** Convert large data URIs stored in page JS state into blobs, then use the reliable chunked read path. */
     private fun extractPageDataImage(view: WebView, state: String, userAgent: String) {
-        Toast.makeText(this, "正在提取网页内嵌图片…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, L10n.text(R.string.l10n_extracting_embedded_image), Toast.LENGTH_SHORT).show()
         val script = "(()=>{const k=" + JSONObject.quote(state) + ";const u=window[k];" +
             "const s={ready:false,error:'',mime:'',data:''};window[k]=s;" +
-            "if(typeof u!=='string'||!u.startsWith('data:')){s.error='内嵌图片状态已失效';return false;}" +
+            "if(typeof u!=='string'||!u.startsWith('data:')){s.error=" + JSONObject.quote(L10n.text(R.string.l10n_embedded_image_state_is_no_longer_valid)) + ";return false;}" +
             "fetch(u).then(r=>r.blob()).then(b=>{s.mime=b.type||'image/png';const f=new FileReader();" +
             "f.onload=()=>{const v=String(f.result||'');s.data=v.slice(v.indexOf(',')+1);s.ready=true};" +
-            "f.onerror=()=>{s.error='读取图片失败'};f.readAsDataURL(b)}).catch(e=>{s.error=String(e&&e.message||e)});" +
+            "f.onerror=()=>{s.error=" + JSONObject.quote(L10n.text(R.string.l10n_unable_to_read_image)) + "};f.readAsDataURL(b)}).catch(e=>{s.error=String(e&&e.message||e)});" +
             "return true})()"
         view.evaluateJavascript(script) {
             pollBlobImage(view, state, "toolbox-image://embedded", userAgent, 0)
@@ -1251,12 +1253,12 @@ class SearchActivity : BaseActivity() {
     }
 
     private fun extractBlobImage(view: WebView, blobUrl: String, userAgent: String) {
-        Toast.makeText(this, "正在从网页提取临时图片…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, L10n.text(R.string.l10n_extracting_temporary_image_from_page), Toast.LENGTH_SHORT).show()
         val state = "__toolboxImageExtract" + System.nanoTime()
         val script = "(()=>{const k=" + JSONObject.quote(state) + ";const s={ready:false,error:'',mime:'',data:''};" +
             "window[k]=s;fetch(" + JSONObject.quote(blobUrl) + ").then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.blob()})" +
             ".then(b=>{s.mime=b.type||'image/png';const f=new FileReader();f.onload=()=>{const v=String(f.result||'');" +
-            "s.data=v.slice(v.indexOf(',')+1);s.ready=true};f.onerror=()=>{s.error='读取图片失败'};f.readAsDataURL(b)})" +
+            "s.data=v.slice(v.indexOf(',')+1);s.ready=true};f.onerror=()=>{s.error=" + JSONObject.quote(L10n.text(R.string.l10n_unable_to_read_image)) + "};f.readAsDataURL(b)})" +
             ".catch(e=>{s.error=String(e&&e.message||e)});return true})()"
         view.evaluateJavascript(script) {
             pollBlobImage(view, state, blobUrl, userAgent, 0)
@@ -1267,7 +1269,7 @@ class SearchActivity : BaseActivity() {
         view: WebView, state: String, sourceUrl: String, userAgent: String, attempt: Int) {
         if (isFinishing || isDestroyed) return
         val script = "(()=>{const s=window[" + JSONObject.quote(state) + "];return s?" +
-            "{ready:s.ready,error:s.error,mime:s.mime,length:s.data.length}:{error:'提取状态已丢失'}})()"
+            "{ready:s.ready,error:s.error,mime:s.mime,length:s.data.length}:{error:" + JSONObject.quote(L10n.text(R.string.l10n_extraction_state_lost)) + "}})()"
         view.evaluateJavascript(script) { value ->
             try {
                 val status = JSONObject(value)
@@ -1280,12 +1282,12 @@ class SearchActivity : BaseActivity() {
                         temporary, output, 0, status.optInt("length"))
                     return@evaluateJavascript
                 }
-                if (attempt >= 150) throw IllegalStateException("网页提取超时")
+                if (attempt >= 150) throw IllegalStateException(L10n.text(R.string.l10n_web_extraction_timed_out))
                 Handler(Looper.getMainLooper()).postDelayed(
                     { pollBlobImage(view, state, sourceUrl, userAgent, attempt + 1) }, 200)
             } catch (error: Exception) {
                 view.evaluateJavascript("delete window[" + JSONObject.quote(state) + "]", null)
-                Toast.makeText(this, "图片提取失败：" + error.message, Toast.LENGTH_LONG).show()
+                Toast.makeText(this, L10n.text(R.string.l10n_image_extraction_failed) + error.message, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -1309,7 +1311,7 @@ class SearchActivity : BaseActivity() {
         view.evaluateJavascript(script) { value ->
             try {
                 val chunk = JSONArray("[" + value + "]").optString(0, "")
-                if (chunk.isEmpty()) throw IllegalStateException("网页返回了空图片分块")
+                if (chunk.isEmpty()) throw IllegalStateException(L10n.text(R.string.l10n_page_returned_an_empty_image_chunk))
                 output.write(Base64.decode(chunk, Base64.DEFAULT))
                 readBlobChunk(view, state, sourceUrl, userAgent, mime, temporary, output, end, total)
             } catch (error: Exception) {
@@ -1318,7 +1320,7 @@ class SearchActivity : BaseActivity() {
                 } catch (ignored: Exception) { }
                 temporary.delete()
                 view.evaluateJavascript("delete window[" + JSONObject.quote(state) + "]", null)
-                Toast.makeText(this, "图片提取失败：" + error.message, Toast.LENGTH_LONG).show()
+                Toast.makeText(this, L10n.text(R.string.l10n_image_extraction_failed) + error.message, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -1331,7 +1333,7 @@ class SearchActivity : BaseActivity() {
         val info = BrowserDownloadResolver.resolve(
             "https://local/image_" + System.currentTimeMillis(), "", mime)
         val referer = if (current == null || current!!.webView.url == null) "" else current!!.webView.url.toString()
-        // 绝不能把完整 data URI 放进 Service Intent 或下载记录；大图会突破 Binder 事务上限。
+        // Never put a full data URI into a service Intent or download record; large images exceed the Binder transaction limit.
         val compactSource = if (sourceUrl != null && (sourceUrl.startsWith("data:")
                 || sourceUrl.startsWith(PAGE_DATA_PREFIX))) "toolbox-image://embedded" else sourceUrl
         val download = PendingDownload(compactSource, userAgent, "", mime,
@@ -1349,7 +1351,7 @@ class SearchActivity : BaseActivity() {
         } catch (ignored: Exception) { }
     }
 
-    /** 将协议相对、页面相对的懒加载图片地址解析成下载服务可访问的绝对 URL。 */
+    /** Resolve protocol-relative and page-relative lazy image URLs into absolute URLs accessible by the download service. */
     private fun resolveDownloadUrl(value: String?): String? {
         if (value == null) return null
         val clean = value.trim()
@@ -1399,13 +1401,9 @@ class SearchActivity : BaseActivity() {
 
     private fun startDownloadService(download: PendingDownload) {
         pendingDownload = null
-        // 媒体 CDN（如 em-h.phncdn.com）通常不持有登录鉴权 Cookie，它们存在页面域
-        // （如 cn.pornhub.com）上。只按下载 URL 取 Cookie 会得到空值，导致分片请求被拒。
-        // 同时合并页面域与媒体域的 Cookie，交给代理统一携带。
-        val cookieManager = CookieManager.getInstance()
-        val pageCookies = cookieManager.getCookie(if (current == null) download.url else current!!.url)
-        val mediaCookies = cookieManager.getCookie(download.url)
-        val cookies = mergeCookies(pageCookies, mediaCookies)
+        val cookies = if (download.url.startsWith("https://", true) || download.url.startsWith("http://", true))
+            runCatching { CookieManager.getInstance().getCookie(download.url) }.getOrNull().orEmpty()
+        else ""
         val downloadId = System.currentTimeMillis()
         val service = Intent(this, BrowserDownloadService::class.java)
             .setAction(BrowserDownloadService.ACTION_START)
@@ -1424,21 +1422,10 @@ class SearchActivity : BaseActivity() {
         service.putExtra(BrowserDownloadService.EXTRA_REQUEST_HEADERS, download.requestHeaders)
         service.putExtra(BrowserDownloadService.EXTRA_FALLBACK_URLS, download.fallbackUrls)
         ContextCompat.startForegroundService(this, service)
-        Toast.makeText(this, "已开始下载，可在通知中控制", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, L10n.text(R.string.l10n_download_started_control_it_from_notifications), Toast.LENGTH_SHORT).show()
     }
 
-    /** 合并页面域与媒体域的 Cookie，媒体域为空时仍携带页面域 Cookie。 */
-    private fun mergeCookies(pageCookies: String?, mediaCookies: String?): String {
-        val merged = StringBuilder()
-        if (!pageCookies.isNullOrEmpty()) merged.append(pageCookies)
-        if (!mediaCookies.isNullOrEmpty()) {
-            if (merged.isNotEmpty()) merged.append("; ")
-            merged.append(mediaCookies)
-        }
-        return merged.toString()
-    }
-
-    /** 根据 WebView 命中类型，为图片和普通链接提供统一的下载入口。 */
+    /** Provide one download entry point for image and ordinary link WebView hit types. */
     private fun showWebElementActions(view: WebView): Boolean {
         val hit = view.hitTestResult ?: return false
         val type = hit.type
@@ -1464,7 +1451,7 @@ class SearchActivity : BaseActivity() {
             return true
         }
         if (type == WebView.HitTestResult.UNKNOWN_TYPE) {
-            // CSS background-image 不会被 WebView 标记为 IMAGE_TYPE，仍应提供图片下载菜单。
+            // CSS background images are not marked IMAGE_TYPE by WebView but still need an image download menu.
             resolveTouchedImageUrl(view, null) { resolved ->
                 if (!resolved.isNullOrEmpty()) showElementMenu(view, null, resolved)
             }
@@ -1474,11 +1461,11 @@ class SearchActivity : BaseActivity() {
     }
 
     /**
-     * HitTestResult 经常只返回透明占位图；优先读取长按节点的 currentSrc、data-src、srcset
-     * 和 CSS background-image，才能拿到懒加载图片当前真正显示的地址。
+     * HitTestResult often returns only a transparent placeholder. Prefer currentSrc, data-src, srcset
+     * and CSS background-image of the long-pressed node to obtain the displayed lazy-loaded image URL.
      */
     private fun resolveTouchedImageUrl(view: WebView, fallback: String?, callback: (String?) -> Unit) {
-        // WebView 已经给出可访问的 HTTP(S) 图片时直接使用，避免坐标换算误选到相邻节点。
+        // Use accessible HTTP(S) image URLs already supplied by WebView instead of risking adjacent-node selection through coordinate conversion.
         if (fallback != null && (fallback.startsWith("http://") || fallback.startsWith("https://"))) {
             callback(fallback)
             return
@@ -1516,26 +1503,26 @@ class SearchActivity : BaseActivity() {
         val actions = ArrayList<Runnable>()
         val userAgent = view.settings.userAgentString
         if (!imageUrl.isNullOrEmpty()) {
-            labels.add("下载图片")
+            labels.add(L10n.text(R.string.l10n_download_image))
             actions.add { prepareDownload(imageUrl, userAgent, "", "", -1) }
-            labels.add("复制图片地址")
-            actions.add { copyAddress(imageUrl, "图片地址已复制") }
+            labels.add(L10n.text(R.string.l10n_copy_image_url))
+            actions.add { copyAddress(imageUrl, L10n.text(R.string.l10n_image_url_copied)) }
         }
         if (!linkUrl.isNullOrEmpty()) {
-            labels.add("下载链接文件")
+            labels.add(L10n.text(R.string.l10n_download_linked_file))
             actions.add { prepareDownload(linkUrl, userAgent, "", "", -1) }
-            labels.add("复制链接地址")
-            actions.add { copyAddress(linkUrl, "链接地址已复制") }
+            labels.add(L10n.text(R.string.l10n_copy_link_url))
+            actions.add { copyAddress(linkUrl, L10n.text(R.string.l10n_link_url_copied)) }
         }
         if (labels.isEmpty()) return
-        MaterialAlertDialogBuilder(this).setTitle("网页元素")
+        MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_page_element))
             .setItems(labels.toTypedArray()) { _, index -> actions[index].run() }
-            .setNegativeButton("取消", null).show()
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null).show()
     }
 
     private fun copyAddress(value: String, message: String) {
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-            .setPrimaryClip(ClipData.newPlainText("网页地址", value))
+            .setPrimaryClip(ClipData.newPlainText(L10n.text(R.string.l10n_web_address), value))
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
@@ -1553,7 +1540,7 @@ class SearchActivity : BaseActivity() {
 
     private fun dp(value: Int): Int = Math.round(value * resources.displayMetrics.density)
 
-    /** 直接从 String 提供 ASCII 字节，避免为了 Base64InputStream 再复制一份完整字符串。 */
+    /** Provide ASCII bytes directly from the String instead of copying the whole string for Base64InputStream. */
     private class StringAsciiInputStream(private val value: String) : InputStream() {
         private var position = 0
 
@@ -1593,14 +1580,14 @@ class SearchActivity : BaseActivity() {
     )
 
     private class BrowserTab(val webView: WebView) {
-        var title = "新标签页"
+        var title = ""
         var url = ""
         val resources = LinkedHashSet<String>()
         val requestHeaders = LinkedHashMap<String, String>()
         val mediaRequestHeaders = LinkedHashMap<String, String>()
-        /** streamKey -> 该流最后一次被 WebView 请求的单调时间，用于识别正在播放的媒体。 */
+        /** streamKey maps to the monotonic time of the last WebView request for a stream, identifying current playback. */
         val mediaLastSeen = HashMap<String, Long>()
-        /** JS 探测到的当前正在播放媒体的流 key；页面用 MSE/blob 播放或暂停时可能为 null。 */
+        /** Stream key of playing media detected by JS; may be null during MSE/blob playback or pause. */
         @Volatile
         var currentPlaybackKey: String? = null
     }
@@ -1609,8 +1596,8 @@ class SearchActivity : BaseActivity() {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val url = request.url.toString()
             recordResource(view, url)
-            // 顶层文档绝不能拦截：规则误命中导航地址会导致 CSS、脚本等全部失去页面上下文。
-            // 只对图片、脚本、iframe、XHR 等子资源返回空响应。
+            // Never block the top-level document; a matching navigation URL would strip CSS and scripts of page context.
+            // Return an empty response only for subresources such as images, scripts, iframes and XHR.
             if (!request.isForMainFrame && adBlockRules.shouldBlock(url)) return adBlockRules.blockedResponse()
             val tab = tabFor(view)
             if (tab != null && (url.startsWith("http://") || url.startsWith("https://"))) {
@@ -1622,8 +1609,8 @@ class SearchActivity : BaseActivity() {
                     }
                 }
                 if (isMediaResourceUrl(url)) {
-                    // 正在播放的流（HLS 分片/清单或直链 range 请求）会持续被请求，最后活跃的即为当前播放媒体。
-                    // streamKey 内含 URI 解析，每个媒体请求只算一次，避免对两个同步块各算一遍。
+                    // Playing streams continuously request HLS segments/playlists or direct ranges; the last active stream is the current media.
+                    // streamKey includes URI parsing; compute once per media request rather than once per synchronized block.
                     val key = MediaResourceAggregator.streamKey(url)
                     synchronized(tab.mediaLastSeen) {
                         tab.mediaLastSeen[key] = SystemClock.elapsedRealtime()
@@ -1653,7 +1640,7 @@ class SearchActivity : BaseActivity() {
         }
 
         override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
-            // 页面 JS 运行前就挂上网络捕获：原生 HLS 播放器的候选/清单 fetch 发生得早，晚挂就漏了。
+            // Install network capture before page JS runs because native HLS candidate and playlist fetches occur early.
             view.evaluateJavascript(NET_CAPTURE_INSTALL, null)
             val tab = tabFor(view)
             if (tab != null) {
@@ -1752,7 +1739,7 @@ class SearchActivity : BaseActivity() {
             tab.webView.destroy()
         }
         tabs.clear()
-        // 停止嗅探后台线程，避免 Activity 销毁后 HandlerThread 空转泄漏。
+        // Stop the detection thread to avoid leaking an idle HandlerThread when the Activity is destroyed.
         sniffThread?.quitSafely()
         sniffThread = null
         sniffHandler = null
@@ -1768,13 +1755,13 @@ class SearchActivity : BaseActivity() {
         private const val UA_MOBILE = "mobile"
         private const val UA_DESKTOP = "desktop"
         private const val UA_CUSTOM = "custom"
-        /** 大型 data URI 只在 WebView 页面内保存，Java 层通过短标识分块提取。 */
+        /** Keep large data URIs inside the WebView page; use a short identifier for chunked extraction on the Java side. */
         private const val PAGE_DATA_PREFIX = "toolbox-page-data:"
 
         /**
-         * 运行时网络捕获注入：包装 fetch / XHR，把页面 JS 内部请求的媒体 URL 记录到
-         * window.__toolboxNetCapture，绕过"原生 HLS + CORS/TAO 屏蔽"站点的 DOM 盲区。
-         * 幂等（不重复包装同一函数），页面替换过 fetch/XHR 后再次注入可重新挂上。
+         * Runtime network capture wraps fetch/XHR and records media URLs requested by page JS in
+         * window.__toolboxNetCapture, covering DOM blind spots caused by native HLS and CORS/TAO restrictions.
+         * Idempotent: avoid wrapping a function twice, but allow reinstalling if the page replaces fetch/XHR.
          */
         private const val NET_CAPTURE_INSTALL =
             "(function(){var L=window.__toolboxNetCapture;if(!L){L=[];window.__toolboxNetCapture=L};" +
@@ -1784,8 +1771,8 @@ class SearchActivity : BaseActivity() {
             "var X=XMLHttpRequest.prototype.open;if(X&&X!==window.__tbWrapXhr){window.__tbWrapXhr=X;XMLHttpRequest.prototype.open=function(m,u){try{A(u)}catch(e){}return X.apply(this,arguments)}};})()"
 
         /**
-         * 网络规则无法覆盖页面内联广告位时的补充层。选择器刻意保持保守，避免使用 .ad
-         * 这类泛化类名误伤正文或正常布局；样式标签幂等更新，不重复插入。
+         * Supplement network rules for inline ad placements. Keep selectors conservative; avoid generic class names such as .ad
+         * that could hide content or break layout. Update the style tag idempotently instead of adding duplicates.
          */
         private const val AD_ELEMENT_HIDE_INSTALL =
             "(function(){var id='toolbox-ad-hide-style',s=document.getElementById(id);" +

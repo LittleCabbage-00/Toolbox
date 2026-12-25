@@ -10,7 +10,7 @@
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         android:background="?attr/colorSurface"
-        android:title="使用帮助" />
+        android:title="@string/l10n_help" />
 
     <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
@@ -31,21 +31,21 @@
                 android:layout_marginBottom="12dp"
                 >
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="文本加解密" android:textColor="?attr/colorPrimary" android:textAppearance="@style/TextAppearance.MaterialComponents.Headline6" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/l10n_text_encryption_decryption" android:textColor="?attr/colorPrimary" android:textAppearance="@style/TextAppearance.MaterialComponents.Headline6" />
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/text_encrypt_helper" android:textAppearance="@style/TextAppearance.MaterialComponents.Body2" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <com.google.android.material.card.MaterialCardView style="@style/Widget.Toolbox.Card" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="12dp">
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="离线实用工具" android:textColor="?attr/colorPrimary" android:textAppearance="@style/TextAppearance.MaterialComponents.Headline6" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/l10n_offline_utilities" android:textColor="?attr/colorPrimary" android:textAppearance="@style/TextAppearance.MaterialComponents.Headline6" />
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/offline_tools_helper" android:textAppearance="@style/TextAppearance.MaterialComponents.Body2" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <com.google.android.material.card.MaterialCardView style="@style/Widget.Toolbox.Card" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="12dp">
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="文件与图片" android:textColor="?attr/colorPrimary" android:textAppearance="@style/TextAppearance.MaterialComponents.Headline6" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/l10n_files_and_images" android:textColor="?attr/colorPrimary" android:textAppearance="@style/TextAppearance.MaterialComponents.Headline6" />
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/file_encrypt_helper" android:textAppearance="@style/TextAppearance.MaterialComponents.Body2" />
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/pic_decrypt_helper" android:textAppearance="@style/TextAppearance.MaterialComponents.Body2" />
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/file_manager_helper" android:textAppearance="@style/TextAppearance.MaterialComponents.Body2" />
@@ -54,7 +54,7 @@
 
             <com.google.android.material.card.MaterialCardView style="@style/Widget.Toolbox.Card" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="12dp">
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="扫码与浏览器" android:textColor="?attr/colorPrimary" android:textAppearance="@style/TextAppearance.MaterialComponents.Headline6" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/l10n_scanner_and_browser" android:textColor="?attr/colorPrimary" android:textAppearance="@style/TextAppearance.MaterialComponents.Headline6" />
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/scanner_helper" android:textAppearance="@style/TextAppearance.MaterialComponents.Body2" />
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/browser_helper" android:textAppearance="@style/TextAppearance.MaterialComponents.Body2" />
                 </LinearLayout>
@@ -62,7 +62,7 @@
 
             <com.google.android.material.card.MaterialCardView style="@style/Widget.Toolbox.Card" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="12dp">
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="简易终端" android:textColor="?attr/colorPrimary" android:textAppearance="@style/TextAppearance.MaterialComponents.Headline6" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/l10n_terminal" android:textColor="?attr/colorPrimary" android:textAppearance="@style/TextAppearance.MaterialComponents.Headline6" />
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/terminal_helper" android:textAppearance="@style/TextAppearance.MaterialComponents.Body2" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

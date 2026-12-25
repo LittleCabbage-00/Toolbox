@@ -1,5 +1,8 @@
 package com.example.cryptoapp.Activities
 
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
 import android.os.Bundle
 import android.widget.ArrayAdapter
 import com.example.cryptoapp.Base.BaseActivity
@@ -7,7 +10,7 @@ import com.example.cryptoapp.Utils.UnitConverterEngine
 import com.example.cryptoapp.databinding.ActivityUnitConverterBinding
 import com.google.android.material.snackbar.Snackbar
 
-/** 长度、质量、温度、容量、速度和面积的离线单位换算。 */
+/** Offline conversion of length, mass, temperature, capacity, speed and area. */
 class UnitConverterActivity : BaseActivity() {
     private lateinit var binding: ActivityUnitConverterBinding
     private var categoryIndex = 0
@@ -59,9 +62,9 @@ class UnitConverterActivity : BaseActivity() {
 
     private fun convert() {
         val value = binding.valueInput.text?.toString()?.toDoubleOrNull()
-            ?: return Snackbar.make(binding.root, "请输入有效数值", Snackbar.LENGTH_SHORT).show()
+            ?: return Snackbar.make(binding.root, L10n.text(R.string.l10n_enter_a_valid_number), Snackbar.LENGTH_SHORT).show()
         runCatching { UnitConverterEngine.convert(categoryIndex, fromIndex, toIndex, value) }
             .onSuccess { binding.resultText.text = "$it ${UnitConverterEngine.categories[categoryIndex].units[toIndex].name}" }
-            .onFailure { Snackbar.make(binding.root, it.message ?: "换算失败", Snackbar.LENGTH_SHORT).show() }
+            .onFailure { Snackbar.make(binding.root, it.message ?: L10n.text(R.string.l10n_conversion_failed_413), Snackbar.LENGTH_SHORT).show() }
     }
 }

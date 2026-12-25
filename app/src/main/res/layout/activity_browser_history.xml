@@ -10,7 +10,7 @@
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         android:background="?attr/colorSurface"
-        android:title="历史记录"
+        android:title="@string/l10n_history"
         app:navigationIcon="@drawable/back_arrow" />
 
     <com.google.android.material.textfield.TextInputLayout
@@ -20,7 +20,7 @@
         android:layout_marginStart="16dp"
         android:layout_marginTop="12dp"
         android:layout_marginEnd="16dp"
-        android:hint="搜索标题或网址"
+        android:hint="@string/l10n_search_titles_or_urls"
         app:endIconMode="clear_text">
 
         <com.google.android.material.textfield.TextInputEditText
@@ -53,7 +53,7 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:gravity="center"
-            android:text="暂无历史记录"
+            android:text="@string/l10n_no_browsing_history"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:textAppearance="?attr/textAppearanceBodyLarge"
             android:textSize="18sp" />
@@ -65,7 +65,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="16dp"
-        android:text="清空全部历史记录"
+        android:text="@string/l10n_clear_all_history_599"
         android:textColor="?attr/colorError"
         app:icon="@drawable/ic_delete_24"
         app:iconTint="?attr/colorError" />

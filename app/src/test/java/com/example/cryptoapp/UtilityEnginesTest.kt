@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneOffset
 
-/** 新增离线工具的核心逻辑回归测试。 */
+/** Regression tests for core offline utility logic. */
 class UtilityEnginesTest {
     @Test fun base64AndHexRoundTrip() {
         val value = "Toolbox 你好"

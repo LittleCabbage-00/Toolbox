@@ -38,7 +38,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:background="@null"
-        android:contentDescription="删除该条请求"
+        android:contentDescription="@string/l10n_delete_this_request"
         android:padding="8dp"
         android:src="@drawable/ic_close_24" />
 </LinearLayout>

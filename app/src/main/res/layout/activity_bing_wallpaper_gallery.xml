@@ -13,7 +13,7 @@
         android:background="?attr/colorSurface"
         app:navigationIcon="@drawable/ic_arrow_back_24"
         app:navigationIconTint="?attr/colorOnSurface"
-        app:title="14 天壁纸"
+        app:title="@string/l10n_14_day_wallpaper_gallery"
         app:titleTextColor="?attr/colorOnSurface" />
 
     <LinearLayout
@@ -50,7 +50,7 @@
                     android:layout_width="48dp"
                     android:layout_height="48dp"
                     android:alpha="0.55"
-                    android:contentDescription="壁纸"
+                    android:contentDescription="@string/l10n_wallpaper"
                     android:src="@drawable/ic_photo_library_24"
                     app:tint="?attr/colorOnSurface" />
 
@@ -58,7 +58,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:text="正在加载壁纸列表…"
+                    android:text="@string/l10n_loading_wallpapers"
                     android:textAppearance="?attr/textAppearanceBodyLarge"
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="17sp" />

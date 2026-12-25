@@ -53,15 +53,15 @@
                 <item
                     android:id="@+id/media_converter"
                     android:icon="@drawable/ic_video_search_24"
-                    android:title="音视频转换" />
+                    android:title="@string/l10n_audio_video_conversion" />
                 <item
                     android:id="@+id/api_debug"
                     android:icon="@drawable/ic_language_24"
-                    android:title="接口调试工具" />
+                    android:title="@string/l10n_api_debugging_tool" />
                 <item
                     android:id="@+id/network_utils"
                     android:icon="@drawable/ic_link_24"
-                    android:title="网络工具" />
+                    android:title="@string/l10n_network_tools" />
                 <item
                     android:id="@+id/open_sys_file_mgr"
                     android:icon="@drawable/file_folder"

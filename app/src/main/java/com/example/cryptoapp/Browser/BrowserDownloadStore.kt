@@ -1,23 +1,24 @@
 package com.example.cryptoapp.Browser
 
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 下载记录仓库：服务和下载管理页共享同一份持久化状态。 */
+/** Download record store: the service and manager share persistent state. */
 class BrowserDownloadStore(context: Context) {
     private val preferences = context.applicationContext
         .getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
-    @Synchronized
-    fun getAll(): List<DownloadRecord> {
+    fun getAll(): List<DownloadRecord> = synchronized(STORE_LOCK) {
         val records = parse(preferences.getString(KEY_RECORDS, "[]"))
         records.sortByDescending { it.updatedAt }
-        return records
+        records
     }
 
-    @Synchronized
-    fun upsert(record: DownloadRecord) {
+    fun upsert(record: DownloadRecord): Unit = synchronized(STORE_LOCK) {
         val records = parse(preferences.getString(KEY_RECORDS, "[]"))
         records.removeAll { it.id == record.id }
         records.add(0, record)
@@ -25,15 +26,13 @@ class BrowserDownloadStore(context: Context) {
         save(records)
     }
 
-    @Synchronized
-    fun clearFinished() {
+    fun clearFinished(): Unit = synchronized(STORE_LOCK) {
         val records = parse(preferences.getString(KEY_RECORDS, "[]"))
         records.removeAll { it.status != STATUS_DOWNLOADING && it.status != STATUS_PAUSED }
         save(records)
     }
 
-    @Synchronized
-    fun delete(id: Long) {
+    fun delete(id: Long): Unit = synchronized(STORE_LOCK) {
         val records = parse(preferences.getString(KEY_RECORDS, "[]"))
         records.removeAll { it.id == id }
         save(records)
@@ -63,7 +62,7 @@ class BrowserDownloadStore(context: Context) {
             for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index) ?: continue
                 result.add(DownloadRecord(
-                    item.optLong("id"), item.optString("name", "网页文件"),
+                    item.optLong("id"), item.optString("name", L10n.text(R.string.l10n_web_file)),
                     item.optString("url"), item.optString("mime", "application/octet-stream"),
                     item.optString("status", STATUS_FAILED), item.optLong("downloaded"),
                     item.optLong("total", -1), item.optString("uri"), item.optString("error"),
@@ -88,6 +87,7 @@ class BrowserDownloadStore(context: Context) {
     )
 
     companion object {
+        private val STORE_LOCK = Any()
         const val STATUS_DOWNLOADING = "downloading"
         const val STATUS_PAUSED = "paused"
         const val STATUS_COMPLETED = "completed"

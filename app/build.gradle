@@ -19,9 +19,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Optional CI-only label for development builds; release version stays unchanged.
+            versionNameSuffix = project.findProperty('toolboxVersionSuffix')?.toString() ?: ''
+        }
         release {
-            // 正式包启用 R8：删除未使用的依赖代码、缩短符号并裁剪无用资源。
-            // FFmpeg 的原生能力保持完整，轻量化不以删除用户功能为代价。
+            // Enable R8 for release builds: remove unused dependency code and resources and shorten symbols.
+            // Keep FFmpeg's native capabilities intact; size reductions must not remove user features.
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
@@ -31,8 +35,8 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    // FFmpeg 维护版目前只面向 arm64 正式发布；国产主流 ROM 的在售设备也均为 arm64。
-    // 不再生成缺失 FFmpeg 原生库的 armeabi-v7a“空壳包”，也不把模拟器 ABI 当发布包。
+    // Maintained FFmpeg is currently officially released for arm64 only; mainstream Chinese ROM devices on sale also use arm64.
+    // Do not generate empty armeabi-v7a packages without FFmpeg native libraries or treat emulator ABIs as release packages.
     splits {
         abi {
             enable true
@@ -43,12 +47,12 @@ android {
     }
     packaging {
         resources {
-            // BouncyCastle 的 Picnic 后量子算法预计算表约 1.2 MB；本应用仅使用
-            // SM2/SM3/SM4，不会加载 Picnic，排除它不会影响已有加解密能力。
+            // BouncyCastle's Picnic post-quantum precomputation tables occupy about 1.2 MB. This app uses only
+            // SM2/SM3/SM4 and never loads Picnic, so excluding it does not affect encryption features.
             excludes += ['org/bouncycastle/pqc/crypto/picnic/**']
         }
         jniLibs {
-            // 压缩 .so，安装时由系统提取；显著降低下载包体积。
+            // Compress .so files for extraction during installation, substantially reducing download size.
             useLegacyPackaging = true
         }
     }
@@ -69,9 +73,9 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'com.google.zxing:core:3.5.4'
     implementation 'org.bouncycastle:bcprov-jdk15to18:1.82'
-    // 社区维护的 FFmpegKit 8.1 LTS：支持 SDK 35+、16 KB 内存页和 HTTPS/HLS。
+    // Community-maintained FFmpegKit 8.1 LTS supports SDK 35+, 16 KB memory pages and HTTPS/HLS.
     implementation 'dev.ffmpegkit-maintained:ffmpeg-kit-full:8.1.7'
-    // maintained 8.1.7 的 POM 漏报了 FFmpegKitConfig 的运行时依赖，必须显式补齐。
+    // The maintained 8.1.7 POM omits FFmpegKitConfig's runtime dependency; declare it explicitly.
     implementation 'com.arthenica:smart-exception-java:0.2.1'
     def shizukuVersion = '13.1.5'
     implementation "dev.rikka.shizuku:api:$shizukuVersion"

@@ -3,6 +3,7 @@ package com.example.cryptoapp
 import com.example.cryptoapp.Utils.CryptoEngine
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import java.io.File
 
@@ -24,13 +25,36 @@ class FileCryptoTest {
         roundTrip(FileCrypto.Algorithm.SM2, sm2.publicKey, sm2.privateKey)
     }
 
+    @Test
+    fun invalidAuthenticationPreservesExistingDestination() {
+        val input = File.createTempFile("toolbox-input-", ".bin").apply { writeBytes(source) }
+        val encrypted = File.createTempFile("toolbox-encrypted-", ".tbx")
+        val output = File.createTempFile("toolbox-output-", ".bin").apply { writeBytes(source) }
+        try {
+            assertTrue(FileCrypto("correct").encrypt(input, encrypted))
+            assertFalse(FileCrypto("wrong").decrypt(encrypted, output))
+            assertArrayEquals(source, output.readBytes())
+            val corrupted = encrypted.readBytes()
+            corrupted[corrupted.lastIndex] = (corrupted.last().toInt() xor 1).toByte()
+            encrypted.writeBytes(corrupted)
+            assertFalse(FileCrypto("correct").decrypt(encrypted, output))
+            assertArrayEquals(source, output.readBytes())
+            assertFalse(FileCrypto("correct").encrypt(input, input))
+            assertArrayEquals(source, input.readBytes())
+        } finally {
+            input.delete()
+            encrypted.delete()
+            output.delete()
+        }
+    }
+
     private fun roundTrip(algorithm: FileCrypto.Algorithm, encryptSecret: String, decryptSecret: String) {
         val input = File.createTempFile("toolbox-input-", ".bin").apply { writeBytes(source) }
         val encrypted = File.createTempFile("toolbox-encrypted-", ".tbx")
         val output = File.createTempFile("toolbox-output-", ".bin")
         try {
             assertTrue(FileCrypto(encryptSecret, algorithm).encrypt(input, encrypted))
-            // 解密算法从版本化文件头读取，页面当前选择不会影响已有密文识别。
+            // Read the decryption algorithm from the versioned file header; the current UI selection must not affect existing ciphertext recognition.
             assertTrue(FileCrypto(decryptSecret, FileCrypto.Algorithm.AES_GCM).decrypt(encrypted, output))
             assertArrayEquals(source, output.readBytes())
         } finally {

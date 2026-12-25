@@ -25,7 +25,7 @@
             <ImageView
                 android:layout_width="36dp"
                 android:layout_height="36dp"
-                android:contentDescription="文件"
+                android:contentDescription="@string/l10n_file_684"
                 android:padding="7dp"
                 android:src="@drawable/ic_download_24"
                 app:tint="?attr/colorOnSurfaceVariant" />
@@ -46,7 +46,7 @@
                 style="@style/Widget.Toolbox.IconButton"
                 android:layout_width="44dp"
                 android:layout_height="44dp"
-                android:contentDescription="暂停或继续"
+                android:contentDescription="@string/l10n_pause_or_resume"
                 android:text=""
                 app:icon="@drawable/ic_pause_24"
                 app:iconSize="18dp" />
@@ -56,7 +56,7 @@
                 style="@style/Widget.Toolbox.IconButton"
                 android:layout_width="44dp"
                 android:layout_height="44dp"
-                android:contentDescription="取消下载"
+                android:contentDescription="@string/l10n_cancel_download"
                 android:text=""
                 app:icon="@drawable/ic_stop_24"
                 app:iconSize="18dp" />
@@ -66,7 +66,7 @@
                 style="@style/Widget.Toolbox.IconButton"
                 android:layout_width="44dp"
                 android:layout_height="44dp"
-                android:contentDescription="删除下载记录"
+                android:contentDescription="@string/l10n_delete_download_record"
                 android:text=""
                 app:icon="@drawable/ic_delete_24"
                 app:iconSize="18dp"

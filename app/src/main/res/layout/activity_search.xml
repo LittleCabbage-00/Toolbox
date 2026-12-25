@@ -28,7 +28,7 @@
                 style="@style/Widget.Toolbox.IconButton"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:contentDescription="返回工具箱"
+                android:contentDescription="@string/l10n_back_to_toolbox"
                 android:text=""
                 app:icon="@drawable/ic_close_24" />
 
@@ -54,7 +54,7 @@
                         android:id="@+id/webIcon"
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:contentDescription="网站图标"
+                        android:contentDescription="@string/l10n_site_icon"
                         android:padding="9dp"
                         android:src="@drawable/web_internet"
                         app:tint="?attr/colorOnSurfaceVariant" />
@@ -65,7 +65,7 @@
                         android:layout_height="match_parent"
                         android:layout_weight="1"
                         android:background="@android:color/transparent"
-                        android:hint="搜索或输入网址"
+                        android:hint="@string/l10n_search_or_enter_a_url"
                         android:imeOptions="actionGo"
                         android:inputType="textUri"
                         android:maxLines="1"
@@ -78,7 +78,7 @@
                         style="@style/Widget.Toolbox.IconButton"
                         android:layout_width="48dp"
                         android:layout_height="48dp"
-                        android:contentDescription="前往或刷新"
+                        android:contentDescription="@string/l10n_go_or_refresh"
                         android:text=""
                         app:icon="@drawable/ic_refresh_24" />
                 </LinearLayout>
@@ -86,7 +86,7 @@
         </LinearLayout>
     </com.google.android.material.appbar.MaterialToolbar>
 
-    <!-- 类似桌面 Chrome 书签栏：由设置开关控制，横向滚动避免挤压地址栏。 -->
+    <!-- Desktop Chrome-style bookmark bar, controlled in Settings and horizontally scrollable to avoid squeezing the address bar. -->
     <HorizontalScrollView
         android:id="@+id/bookmarkBar"
         android:layout_width="match_parent"
@@ -148,7 +148,7 @@
                     android:layout_width="48dp"
                     android:layout_height="48dp"
                     android:layout_gravity="center"
-                    android:contentDescription="后退"
+                    android:contentDescription="@string/l10n_back"
                     android:text=""
                     app:icon="@drawable/ic_arrow_back_24"
                     app:iconSize="20dp" />
@@ -166,7 +166,7 @@
                     android:layout_width="48dp"
                     android:layout_height="48dp"
                     android:layout_gravity="center"
-                    android:contentDescription="前进"
+                    android:contentDescription="@string/l10n_forward"
                     android:text=""
                     app:icon="@drawable/ic_arrow_forward_24"
                     app:iconSize="20dp" />
@@ -184,7 +184,7 @@
                     android:layout_width="48dp"
                     android:layout_height="48dp"
                     android:layout_gravity="center"
-                    android:contentDescription="浏览器主页"
+                    android:contentDescription="@string/l10n_browser_homepage"
                     android:text=""
                     app:icon="@drawable/ic_home_24"
                     app:iconSize="20dp" />
@@ -207,7 +207,7 @@
                         android:layout_width="48dp"
                         android:layout_height="48dp"
                         android:layout_gravity="center"
-                        android:contentDescription="标签页"
+                        android:contentDescription="@string/l10n_tabs_656"
                         android:text=""
                         app:icon="@drawable/ic_tabs_24"
                         app:iconSize="20dp" />
@@ -240,7 +240,7 @@
                     android:layout_width="48dp"
                     android:layout_height="48dp"
                     android:layout_gravity="center"
-                    android:contentDescription="更多浏览器功能"
+                    android:contentDescription="@string/l10n_more_browser_features"
                     android:text=""
                     app:icon="@drawable/ic_more_vert_24"
                     app:iconSize="20dp" />

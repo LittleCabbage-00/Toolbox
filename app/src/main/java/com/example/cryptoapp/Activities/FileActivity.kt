@@ -1,5 +1,8 @@
 package com.example.cryptoapp.Activities
 
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -16,11 +19,13 @@ import com.example.cryptoapp.databinding.ActivityFileBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputLayout
+import java.io.File
+import android.os.ParcelFileDescriptor
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
 
-/** 基于 Storage Access Framework 的流式多算法文件加解密页面。 */
+/** Streaming multi-algorithm file encryption/decryption using the Storage Access Framework. */
 class FileActivity : BaseActivity() {
     private lateinit var binding: ActivityFileBinding
     private var sourceUri: Uri? = null
@@ -49,7 +54,7 @@ class FileActivity : BaseActivity() {
         setContentView(binding.root)
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        title = "文件加密与解密"
+        title = L10n.text(R.string.l10n_file_encryption_and_decryption)
 
         restoreState(savedInstanceState)
         configureAlgorithmPicker()
@@ -74,7 +79,7 @@ class FileActivity : BaseActivity() {
     }
 
     private fun applyAlgorithmUi() {
-        binding.secretLayout.hint = if (algorithm.asymmetric) "加密粘贴公钥，解密粘贴私钥" else "密码"
+        binding.secretLayout.hint = if (algorithm.asymmetric) L10n.text(R.string.l10n_paste_a_public_key_to_encrypt_or_a_private_key_to_de) else L10n.text(R.string.l10n_password)
         binding.secretLayout.endIconMode = if (algorithm.asymmetric) TextInputLayout.END_ICON_NONE
         else TextInputLayout.END_ICON_PASSWORD_TOGGLE
         binding.generateKeyButton.visibility = if (algorithm.asymmetric) View.VISIBLE else View.GONE
@@ -86,16 +91,16 @@ class FileActivity : BaseActivity() {
         } else CryptoEngine.Algorithm.SM2
         runCatching { CryptoEngine.generateKeyPair(textAlgorithm) }
             .onSuccess { keys ->
-                val all = "公钥（加密）\n${keys.publicKey}\n\n私钥（解密，请妥善保管）\n${keys.privateKey}"
+                val all = L10n.text(R.string.l10n_public_key_encryption_private_key_decryption_keep_se, keys.publicKey, keys.privateKey)
                 MaterialAlertDialogBuilder(this)
-                    .setTitle("${algorithm.title} 密钥对")
+                    .setTitle(L10n.text(R.string.l10n_key_pair, algorithm.title))
                     .setMessage(all)
-                    .setNeutralButton("复制全部") { _, _ -> copy(all) }
-                    .setNegativeButton("使用私钥") { _, _ -> binding.secretInput.setText(keys.privateKey) }
-                    .setPositiveButton("使用公钥") { _, _ -> binding.secretInput.setText(keys.publicKey) }
+                    .setNeutralButton(L10n.text(R.string.l10n_copy_all)) { _, _ -> copy(all) }
+                    .setNegativeButton(L10n.text(R.string.l10n_use_private_key)) { _, _ -> binding.secretInput.setText(keys.privateKey) }
+                    .setPositiveButton(L10n.text(R.string.l10n_use_public_key)) { _, _ -> binding.secretInput.setText(keys.publicKey) }
                     .show()
             }
-            .onFailure { message(it.message ?: "生成密钥失败") }
+            .onFailure { message(it.message ?: L10n.text(R.string.l10n_key_generation_failed)) }
     }
 
     private fun suggestedOutputName(): String {
@@ -107,25 +112,34 @@ class FileActivity : BaseActivity() {
         val input = sourceUri
         val output = destinationUri
         val secret = binding.secretInput.text?.toString().orEmpty()
-        if (input == null || output == null) return message("请先选择源文件和目标文件")
-        if (secret.isBlank()) return message(if (algorithm.asymmetric) "请粘贴对应的公钥或私钥" else "密码不能为空")
+        if (input == null || output == null) return message(L10n.text(R.string.l10n_select_a_source_and_destination_file_first))
+        if (secret.isBlank()) return message(if (algorithm.asymmetric) L10n.text(R.string.l10n_paste_the_appropriate_public_or_private_key) else L10n.text(R.string.l10n_password_cannot_be_empty))
+        if (input == output) return message(L10n.text(R.string.l10n_task_failed_check_the_password_key_and_file_format))
+        val selectedAlgorithm = algorithm
         setBusy(true)
         worker.execute {
             val success = runCatching {
-                contentResolver.openFileDescriptor(input, "r")?.use { inputFd ->
-                    contentResolver.openFileDescriptor(output, "w")?.use { outputFd ->
-                        FileInputStream(inputFd.fileDescriptor).use { from ->
-                            FileOutputStream(outputFd.fileDescriptor).use { to ->
-                                val crypto = FileCrypto(secret, algorithm)
-                                if (encrypt) crypto.encrypt(from, to) else crypto.decrypt(from, to)
-                            }
+                val staged = File.createTempFile("toolbox-crypto-", ".tmp", cacheDir)
+                try {
+                    val fd = contentResolver.openFileDescriptor(input, "r") ?: return@runCatching false
+                    val transformed = ParcelFileDescriptor.AutoCloseInputStream(fd).use { from ->
+                        FileOutputStream(staged).use { to ->
+                            val crypto = FileCrypto(secret, selectedAlgorithm)
+                            if (encrypt) crypto.encrypt(from, to) else crypto.decrypt(from, to)
                         }
-                    } ?: false
-                } ?: false
+                    }
+                    if (!transformed || Thread.currentThread().isInterrupted) return@runCatching false
+                    val destination = contentResolver.openOutputStream(output, "wt") ?: return@runCatching false
+                    destination.use { to -> FileInputStream(staged).use { from -> from.copyTo(to) } }
+                    true
+                } finally {
+                    staged.delete()
+                }
             }.getOrDefault(false)
             runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
                 setBusy(false)
-                message(if (success) "任务已完成" else "任务失败，请检查密码、密钥和文件格式")
+                message(if (success) L10n.text(R.string.l10n_task_completed) else L10n.text(R.string.l10n_task_failed_check_the_password_key_and_file_format))
             }
         }
     }
@@ -156,7 +170,7 @@ class FileActivity : BaseActivity() {
     private fun copy(value: String) {
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             .setPrimaryClip(ClipData.newPlainText("Toolbox key pair", value))
-        message("已复制到剪贴板")
+        message(L10n.text(R.string.l10n_copied_to_clipboard))
     }
 
     private fun message(text: String) = Snackbar.make(binding.fileView, text, Snackbar.LENGTH_LONG).show()

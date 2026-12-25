@@ -1,11 +1,16 @@
 package com.example.cryptoapp.Activities
 
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+import com.example.cryptoapp.Utils.PingHopParser
+
 import android.os.Bundle
 import com.example.cryptoapp.Base.BaseActivity
 import com.example.cryptoapp.databinding.ActivityNetworkUtilitiesBinding
 import com.google.android.material.snackbar.Snackbar
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.Inet6Address
@@ -19,7 +24,7 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/** 网络辅助工具：URL 解析、DNS 查询、HTTPS 证书检查。 */
+/** Network utilities: URL parsing, DNS lookup and HTTPS certificate inspection. */
 class NetworkUtilitiesActivity : BaseActivity() {
     private lateinit var binding: ActivityNetworkUtilitiesBinding
     private val worker = Executors.newSingleThreadExecutor()
@@ -43,13 +48,13 @@ class NetworkUtilitiesActivity : BaseActivity() {
             manager.setPrimaryClip(
                 android.content.ClipData.newPlainText("Toolbox network utilities", binding.resultText.text)
             )
-            message("结果已复制")
+            message(L10n.text(R.string.l10n_result_copied))
         }
     }
 
     private fun urlInput(): String {
         val raw = binding.input.text?.toString()?.trim().orEmpty()
-        require(raw.isNotBlank()) { "请输入网址或域名" }
+        require(raw.isNotBlank()) { L10n.text(R.string.l10n_enter_a_url_or_domain) }
         return if (raw.contains("://")) raw else "https://$raw"
     }
 
@@ -57,39 +62,39 @@ class NetworkUtilitiesActivity : BaseActivity() {
         val input = urlInput()
         val uri = URI(input)
         binding.resultText.text = buildString {
-            appendLine("【URL 解析】")
-            appendLine("完整地址：$input")
-            appendLine("协议：${uri.scheme.orEmpty().ifEmpty { "（无）" }}")
+            appendLine(L10n.text(R.string.l10n_url_analysis))
+            appendLine(L10n.text(R.string.l10n_full_url, input))
+            appendLine(L10n.text(R.string.l10n_protocol, uri.scheme.orEmpty().ifEmpty { L10n.text(R.string.l10n_none_223) }))
             val userInfo = uri.rawUserInfo
             if (userInfo.isNullOrEmpty()) {
-                appendLine("用户信息：无")
+                appendLine(L10n.text(R.string.l10n_user_info_none))
             } else {
                 val user = userInfo.substringBefore(':')
                 val hasPassword = userInfo.contains(':')
-                appendLine("用户信息：$user${if (hasPassword) ":****（密码已隐藏）" else ""}")
+                appendLine(L10n.text(R.string.l10n_user_info, user, if (hasPassword) L10n.text(R.string.l10n_password_hidden) else ""))
             }
-            appendLine("主机：${uri.host.orEmpty().ifEmpty { "（无）" }}")
+            appendLine(L10n.text(R.string.l10n_host, uri.host.orEmpty().ifEmpty { L10n.text(R.string.l10n_none_223) }))
             val port = uri.port
-            appendLine("端口：${if (port < 0) "默认（${defaultPort(uri.scheme)}）" else port}")
-            appendLine("路径（编码）：${uri.rawPath.orEmpty().ifEmpty { "/" }}")
-            appendLine("路径（解码）：${uri.path.orEmpty().ifEmpty { "/" }}")
+            appendLine(L10n.text(R.string.l10n_port, if (port < 0) L10n.text(R.string.l10n_default, defaultPort(uri.scheme)) else port))
+            appendLine(L10n.text(R.string.l10n_path_encoded, uri.rawPath.orEmpty().ifEmpty { "/" }))
+            appendLine(L10n.text(R.string.l10n_path_decoded, uri.path.orEmpty().ifEmpty { "/" }))
             val rawQuery = uri.rawQuery
             if (rawQuery.isNullOrEmpty()) {
-                appendLine("查询参数：无")
+                appendLine(L10n.text(R.string.l10n_query_parameters_none))
             } else {
-                appendLine("查询参数（原始）：$rawQuery")
-                appendLine("查询参数明细：")
+                appendLine(L10n.text(R.string.l10n_query_parameters_raw, rawQuery))
+                appendLine(L10n.text(R.string.l10n_query_parameter_details))
                 rawQuery.split("&").forEach { pair ->
                     val index = pair.indexOf('=')
                     val key = if (index >= 0) pair.substring(0, index) else pair
                     val value = if (index >= 0) pair.substring(index + 1) else ""
-                    appendLine("  ${decode(key)} = ${decode(value).ifEmpty { "（空值）" }}")
+                    appendLine("  ${decode(key)} = ${decode(value).ifEmpty { L10n.text(R.string.l10n_empty_value) }}")
                 }
             }
-            appendLine("片段：${uri.rawFragment.orEmpty().ifEmpty { "无" }}")
-            appendLine("是否为绝对地址：${if (uri.isAbsolute) "是" else "否"}")
+            appendLine(L10n.text(R.string.l10n_fragment, uri.rawFragment.orEmpty().ifEmpty { L10n.text(R.string.l10n_none_236) }))
+            appendLine(L10n.text(R.string.l10n_absolute_url, if (uri.isAbsolute) L10n.text(R.string.l10n_yes) else L10n.text(R.string.l10n_no)))
         }
-    }.onFailure { message(it.message ?: "网址格式无效") }
+    }.onFailure { message(it.message ?: L10n.text(R.string.l10n_invalid_url_format)) }
 
     private fun defaultPort(scheme: String?): String = when (scheme?.lowercase(Locale.ROOT)) {
         "http" -> "80"
@@ -97,67 +102,67 @@ class NetworkUtilitiesActivity : BaseActivity() {
         "ftp" -> "21"
         "ws" -> "80"
         "wss" -> "443"
-        else -> "未知"
+        else -> L10n.text(R.string.l10n_unknown)
     }
 
     private fun decode(value: String) = runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
 
-    private fun resolveDns() = background("正在查询 DNS…") {
+    private fun resolveDns() = background(L10n.text(R.string.l10n_looking_up_dns)) {
         val input = urlInput()
-        val host = URI(input).host ?: error("无法识别域名")
+        val host = URI(input).host ?: error(L10n.text(R.string.l10n_unable_to_identify_domain))
         val start = System.currentTimeMillis()
         val addresses = InetAddress.getAllByName(host)
         val elapsed = System.currentTimeMillis() - start
         val distinct = addresses.distinctBy { it.hostAddress }
         buildString {
-            appendLine("【DNS 查询】")
-            appendLine("域名：$host")
-            appendLine("耗时：$elapsed ms")
-            appendLine("解析结果：${distinct.size} 条")
+            appendLine(L10n.text(R.string.l10n_dns_lookup))
+            appendLine(L10n.text(R.string.l10n_domain, host))
+            appendLine(L10n.text(R.string.l10n_elapsed_ms, elapsed))
+            appendLine(L10n.text(R.string.l10n_results, distinct.size))
             distinct.forEachIndexed { index, address ->
                 val type = when (address) {
                     is Inet4Address -> "IPv4"
                     is Inet6Address -> "IPv6"
-                    else -> "未知"
+                    else -> L10n.text(R.string.l10n_unknown)
                 }
                 appendLine("  ${index + 1}. $type ${address.hostAddress}")
                 val canonical = address.canonicalHostName
                 if (!canonical.isNullOrEmpty() && canonical != address.hostAddress && canonical != host) {
-                    appendLine("     主机名：$canonical")
+                    appendLine(L10n.text(R.string.l10n_hostname, canonical))
                 }
             }
         }.trim()
     }
 
-    private fun checkCertificate() = background("正在检查证书…") {
+    private fun checkCertificate() = background(L10n.text(R.string.l10n_checking_certificate)) {
         val input = urlInput()
         client.newCall(Request.Builder().url(input).head().build()).execute().use { response ->
-            val handshake = response.handshake ?: error("非 HTTPS 连接，没有证书")
+            val handshake = response.handshake ?: error(L10n.text(R.string.l10n_not_an_https_connection_no_certificate))
             val format = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
             val now = Date()
             buildString {
-                appendLine("【HTTPS 证书检查】")
-                appendLine("地址：$input")
-                appendLine("状态：HTTP ${response.code}")
-                appendLine("TLS 版本：${handshake.tlsVersion.javaName}")
-                appendLine("加密套件：${handshake.cipherSuite.javaName}")
+                appendLine(L10n.text(R.string.l10n_https_certificate_inspection))
+                appendLine(L10n.text(R.string.l10n_url_250, input))
+                appendLine(L10n.text(R.string.l10n_status_http_251, response.code))
+                appendLine(L10n.text(R.string.l10n_tls_version, handshake.tlsVersion.javaName))
+                appendLine(L10n.text(R.string.l10n_cipher_suite_253, handshake.cipherSuite.javaName))
                 handshake.peerCertificates.filterIsInstance<X509Certificate>()
                     .forEachIndexed { index, cert ->
-                        appendLine("证书 ${index + 1}：")
-                        appendLine("  主题：${cert.subjectX500Principal.name}")
-                        appendLine("  签发者：${cert.issuerX500Principal.name}")
-                        appendLine("  序列号：${cert.serialNumber}")
-                        appendLine("  有效期：${format.format(cert.notBefore)} ~ ${format.format(cert.notAfter)}")
+                        appendLine(L10n.text(R.string.l10n_certificate_254, index + 1))
+                        appendLine(L10n.text(R.string.l10n_subject_255, cert.subjectX500Principal.name))
+                        appendLine(L10n.text(R.string.l10n_issuer_256, cert.issuerX500Principal.name))
+                        appendLine(L10n.text(R.string.l10n_serial_number, cert.serialNumber))
+                        appendLine(L10n.text(R.string.l10n_validity_to_258, format.format(cert.notBefore), format.format(cert.notAfter)))
                         val expired = cert.notAfter.before(now)
                         val notYet = cert.notBefore.after(now)
                         val days = (cert.notAfter.time - now.time) / 86_400_000L
                         val state = when {
-                            expired -> "已过期"
-                            notYet -> "尚未生效"
-                            days < 14 -> "即将过期（剩余 $days 天）"
-                            else -> "有效（剩余 $days 天）"
+                            expired -> L10n.text(R.string.l10n_expired)
+                            notYet -> L10n.text(R.string.l10n_not_yet_valid)
+                            days < 14 -> L10n.text(R.string.l10n_expiring_soon_days_remaining, days)
+                            else -> L10n.text(R.string.l10n_valid_days_remaining, days)
                         }
-                        appendLine("  状态：$state")
+                        appendLine(L10n.text(R.string.l10n_status, state))
                     }
             }.trim()
         }
@@ -165,66 +170,92 @@ class NetworkUtilitiesActivity : BaseActivity() {
 
     private fun traceRoute() {
         val input = runCatching { urlInput() }.getOrElse {
-            message(it.message ?: "请输入网址或域名")
+            message(it.message ?: L10n.text(R.string.l10n_enter_a_url_or_domain))
             return
         }
         val host = runCatching { URI(input).host }.getOrNull()
         if (host.isNullOrBlank()) {
-            message("无法识别域名")
+            message(L10n.text(R.string.l10n_unable_to_identify_domain))
             return
         }
-        binding.resultText.text = "【路由跟踪】\n目标：$host\n正在逐跳探测…"
+        binding.resultText.text = L10n.text(R.string.l10n_traceroute_target_probing_each_hop, host)
+        binding.traceRouteButton.isEnabled = false
         worker.execute {
-            val output = StringBuilder("【路由跟踪】\n目标：$host\n")
-            output.appendLine("提示：运营商或 VPN 屏蔽 ICMP 时，中间跳点显示超时属正常")
-            for (ttl in 1..30) {
-                if (isDestroyed || isFinishing) break
-                val (line, reached) = probeHop(host, ttl)
-                output.appendLine("${ttl.toString().padStart(2)}  $line")
-                runOnUiThread { if (!isDestroyed && !isFinishing) binding.resultText.text = output.toString() }
-                if (reached) break
+            try {
+                // Resolve once so round-robin DNS cannot change the destination between hops.
+                val addresses = InetAddress.getAllByName(host)
+                val destination = addresses.firstOrNull { it is Inet4Address } ?: addresses.first()
+                val output = StringBuilder(L10n.text(R.string.l10n_traceroute_target,
+                    "$host (${destination.hostAddress})"))
+                output.appendLine(L10n.text(R.string.l10n_note_intermediate_hops_may_time_out_if_the_carrier_o))
+                for (ttl in 1..30) {
+                    if (Thread.currentThread().isInterrupted || isDestroyed || isFinishing) break
+                    val (line, stop) = probeHop(destination, ttl)
+                    output.appendLine("${ttl.toString().padStart(2)}  $line")
+                    val snapshot = output.toString()
+                    runOnUiThread { if (!isDestroyed && !isFinishing) binding.resultText.text = snapshot }
+                    if (stop) break
+                }
+            } catch (error: Exception) {
+                val detail = L10n.text(R.string.l10n_operation_failed, error.message.orEmpty())
+                runOnUiThread { if (!isDestroyed && !isFinishing) binding.resultText.text = detail }
+            } finally {
+                runOnUiThread { if (!isDestroyed && !isFinishing) binding.traceRouteButton.isEnabled = true }
             }
         }
     }
 
-    private fun probeHop(host: String, ttl: Int): Pair<String, Boolean> {
+    private fun probeHop(destination: InetAddress, ttl: Int): Pair<String, Boolean> {
+        val args = mutableListOf("/system/bin/ping")
+        if (destination is Inet6Address) {
+            if (File("/system/bin/ping6").canExecute()) args[0] = "/system/bin/ping6"
+            else args.add("-6")
+        }
+        args.addAll(listOf("-c", "1", "-t", ttl.toString(), "-W", "1", "-w", "3", destination.hostAddress!!))
         val process = try {
-            ProcessBuilder("/system/bin/ping", "-c", "1", "-t", ttl.toString(), "-W", "1", host)
-                .redirectErrorStream(true)
-                .start()
+            ProcessBuilder(args).redirectErrorStream(true).apply {
+                environment()["LC_ALL"] = "C"
+                environment()["LANG"] = "C"
+            }.start()
         } catch (error: IOException) {
-            return "无法执行 ping：${error.message}" to false
+            return L10n.text(R.string.l10n_unable_to_execute_ping, error.message) to true
         }
         val text = try {
+            // A single ping produces a short response. Enforce a process deadline before reading
+            // so a stuck or cancelled ping cannot block the worker in readText().
+            if (!process.waitFor(4, TimeUnit.SECONDS)) {
+                return L10n.text(R.string.l10n_timeout_no_response) to false
+            }
             process.inputStream.bufferedReader().use { it.readText() }
         } catch (error: IOException) {
-            process.destroy()
-            return "读取输出失败：${error.message}" to false
-        }
-        try {
-            if (!process.waitFor(3, TimeUnit.SECONDS)) process.destroy()
+            return L10n.text(R.string.l10n_unable_to_read_output, error.message) to true
         } catch (_: InterruptedException) {
-            process.destroy()
+            Thread.currentThread().interrupt()
+            return L10n.text(R.string.l10n_timeout_no_response) to true
+        } finally {
+            if (process.isAlive) process.destroyForcibly()
         }
-        val hopIp = Regex("""from ([0-9a-fA-F:.]+)""")
-        val hopTime = Regex("""time=([0-9.]+)\s*ms""")
-        val line = text.lineSequence().firstOrNull { hopIp.containsMatchIn(it) }
-        if (line == null) {
-            val hint = text.lineSequence().firstOrNull { it.contains("unknown") || it.contains("not found") }
-            return (hint ?: "超时（无响应）") to false
+
+        val hop = PingHopParser.parse(text, destination)
+        if (hop == null) {
+            val hint = text.lineSequence().firstOrNull {
+                it.contains("unknown", true) || it.contains("not found", true) ||
+                    it.contains("permission denied", true) || it.contains("invalid option", true) ||
+                    it.contains("operation not permitted", true)
+            }
+            return if (hint != null) L10n.text(R.string.l10n_unable_to_execute_ping, hint) to true
+                else L10n.text(R.string.l10n_timeout_no_response) to false
         }
-        val ip = hopIp.find(line)?.groupValues?.get(1) ?: "?"
-        val time = hopTime.find(line)?.groupValues?.get(1)
-        val reached = line.contains(" time=")
-        val detail = time?.let { "，$it ms" } ?: ""
-        return (if (reached) "$ip（到达目标$detail）" else "$ip（跳点$detail）") to reached
+        val detail = hop.latencyMs?.let { L10n.text(R.string.l10n_hop_latency, it) } ?: ""
+        return (if (hop.reached) L10n.text(R.string.l10n_reached_target, hop.address, detail)
+            else L10n.text(R.string.l10n_hop, hop.address, detail)) to hop.reached
     }
 
     private fun background(progress: String, action: () -> String) {
         binding.resultText.text = progress
         worker.execute {
             val result = runCatching(action)
-            runOnUiThread { binding.resultText.text = result.getOrElse { "操作失败：${it.message.orEmpty()}" } }
+            runOnUiThread { binding.resultText.text = result.getOrElse { L10n.text(R.string.l10n_operation_failed, it.message.orEmpty()) } }
         }
     }
 

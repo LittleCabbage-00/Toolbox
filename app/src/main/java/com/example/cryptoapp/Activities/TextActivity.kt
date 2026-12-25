@@ -1,5 +1,7 @@
 package com.example.cryptoapp.Activities
 
+import com.example.cryptoapp.L10n
+
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -70,7 +72,7 @@ class TextActivity : BaseActivity() {
             algorithm = algorithms[position]
             val asymmetric = algorithm == CryptoEngine.Algorithm.RSA_OAEP || algorithm == CryptoEngine.Algorithm.SM2
             secretLayout.visibility = if (algorithm.needsSecret) View.VISIBLE else View.GONE
-            secretLayout.hint = if (asymmetric) "加密粘贴公钥，解密粘贴私钥" else "密码"
+            secretLayout.hint = if (asymmetric) L10n.text(R.string.l10n_paste_a_public_key_to_encrypt_or_a_private_key_to_de) else L10n.text(R.string.l10n_password)
             secretLayout.endIconMode = if (asymmetric) TextInputLayout.END_ICON_NONE else TextInputLayout.END_ICON_PASSWORD_TOGGLE
             generateKeyButton.visibility = if (asymmetric) View.VISIBLE else View.GONE
             findViewById<View>(R.id.decryptButton).isEnabled = algorithm.canDecrypt
@@ -80,36 +82,36 @@ class TextActivity : BaseActivity() {
     private fun transform(encrypt: Boolean) {
         try {
             val source = input.text?.toString().orEmpty()
-            require(source.isNotEmpty()) { "请输入需要处理的内容" }
+            require(source.isNotEmpty()) { L10n.text(R.string.l10n_enter_content_to_process) }
             output.setText(
                 if (encrypt) CryptoEngine.encrypt(algorithm, source, secretInput.text?.toString().orEmpty())
                 else CryptoEngine.decrypt(algorithm, source, secretInput.text?.toString().orEmpty())
             )
         } catch (e: Exception) {
             output.setText("")
-            Snackbar.make(root, e.message ?: "处理失败，请检查输入和密钥", Snackbar.LENGTH_LONG).show()
+            Snackbar.make(root, e.message ?: L10n.text(R.string.l10n_processing_failed_check_input_and_key), Snackbar.LENGTH_LONG).show()
         }
     }
 
     private fun generateKeyPair() {
         try {
             val keys = CryptoEngine.generateKeyPair(algorithm)
-            val all = "公钥（用于加密）\n${keys.publicKey}\n\n私钥（用于解密，请妥善保管）\n${keys.privateKey}"
+            val all = L10n.text(R.string.l10n_public_key_for_encryption_private_key_for_decryption, keys.publicKey, keys.privateKey)
             MaterialAlertDialogBuilder(this)
-                .setTitle("${algorithm.title} 密钥对")
+                .setTitle(L10n.text(R.string.l10n_key_pair, algorithm.title))
                 .setMessage(all)
-                .setNeutralButton("复制全部") { _, _ -> copy(all) }
-                .setNegativeButton("使用私钥") { _, _ -> secretInput.setText(keys.privateKey) }
-                .setPositiveButton("使用公钥") { _, _ -> secretInput.setText(keys.publicKey) }
+                .setNeutralButton(L10n.text(R.string.l10n_copy_all)) { _, _ -> copy(all) }
+                .setNegativeButton(L10n.text(R.string.l10n_use_private_key)) { _, _ -> secretInput.setText(keys.privateKey) }
+                .setPositiveButton(L10n.text(R.string.l10n_use_public_key)) { _, _ -> secretInput.setText(keys.publicKey) }
                 .show()
         } catch (e: Exception) {
-            Snackbar.make(root, e.message ?: "生成密钥失败", Snackbar.LENGTH_LONG).show()
+            Snackbar.make(root, e.message ?: L10n.text(R.string.l10n_key_generation_failed), Snackbar.LENGTH_LONG).show()
         }
     }
 
     private fun showQr(value: String) {
         if (value.isBlank()) {
-            Snackbar.make(root, "请先生成输出结果", Snackbar.LENGTH_SHORT).show()
+            Snackbar.make(root, L10n.text(R.string.l10n_generate_an_output_first), Snackbar.LENGTH_SHORT).show()
             return
         }
         try {
@@ -120,10 +122,10 @@ class TextActivity : BaseActivity() {
                 adjustViewBounds = true
                 setPadding(32, 16, 32, 16)
             }
-            MaterialAlertDialogBuilder(this).setTitle("扫描以传递结果").setView(image)
-                .setPositiveButton("关闭", null).show()
+            MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_scan_to_transfer_the_result)).setView(image)
+                .setPositiveButton(L10n.text(R.string.l10n_close), null).show()
         } catch (e: Exception) {
-            Snackbar.make(root, "内容过长，无法生成二维码", Snackbar.LENGTH_LONG).show()
+            Snackbar.make(root, L10n.text(R.string.l10n_content_is_too_long_to_generate_a_qr_code), Snackbar.LENGTH_LONG).show()
         }
     }
 
@@ -141,7 +143,7 @@ class TextActivity : BaseActivity() {
         if (value.isBlank()) return
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             .setPrimaryClip(ClipData.newPlainText("Toolbox", value))
-        Snackbar.make(root, "已复制到剪贴板", Snackbar.LENGTH_SHORT).show()
+        Snackbar.make(root, L10n.text(R.string.l10n_copied_to_clipboard), Snackbar.LENGTH_SHORT).show()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

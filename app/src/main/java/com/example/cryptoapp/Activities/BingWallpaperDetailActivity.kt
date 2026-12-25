@@ -1,11 +1,12 @@
 package com.example.cryptoapp.Activities
 
-import android.graphics.Bitmap
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
 import androidx.recyclerview.widget.RecyclerView
 import com.example.cryptoapp.Base.BaseActivity
 import com.example.cryptoapp.Bing.BingWallpaperDay
@@ -15,15 +16,12 @@ import com.example.cryptoapp.Bing.SaveResult
 import com.example.cryptoapp.databinding.ActivityBingWallpaperDetailBinding
 import com.example.cryptoapp.databinding.ItemBingWallpaperPageBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.snackbar.Snackbar
-import java.io.File
 
-/** Bing 壁纸详情：ViewPager2 左右滑动横屏 / 竖屏两张 UHD，每页右下角保存按钮。 */
+/** Bing wallpaper detail: swipe between landscape and portrait UHD images, each with a lower-right save button. */
 class BingWallpaperDetailActivity : BaseActivity() {
     private lateinit var binding: ActivityBingWallpaperDetailBinding
     private val repo by lazy { BingWallpaperRepository.get(this) }
-    private var day: BingWallpaperDay? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,7 +32,6 @@ class BingWallpaperDetailActivity : BaseActivity() {
         val date = intent.getStringExtra(EXTRA_START_DATE)
         val current = date?.let { repo.cachedDay(it) }
         if (current == null) { finish(); return }
-        day = current
         binding.toolbar.title = current.copyright.ifBlank { current.startDate }
         binding.detailPager.offscreenPageLimit = 1
         binding.detailPager.adapter = PageAdapter(current)
@@ -44,9 +41,9 @@ class BingWallpaperDetailActivity : BaseActivity() {
 
     private fun toastSaveResult(result: SaveResult) {
         val text = when (result) {
-            SaveResult.SAVED -> "已保存到 Pictures/Toolbox"
-            SaveResult.ALREADY_SAVED -> "已保存过"
-            SaveResult.FAILED -> "保存失败"
+            SaveResult.SAVED -> L10n.text(R.string.l10n_saved_to_pictures_toolbox)
+            SaveResult.ALREADY_SAVED -> L10n.text(R.string.l10n_already_saved)
+            SaveResult.FAILED -> L10n.text(R.string.l10n_save_failed)
         }
         if (!isFinishing && !isDestroyed) {
             Snackbar.make(binding.root, text, Snackbar.LENGTH_SHORT).show()
@@ -55,16 +52,16 @@ class BingWallpaperDetailActivity : BaseActivity() {
 
     private fun showReplaceDialog(day: BingWallpaperDay, orientation: Orientation) {
         MaterialAlertDialogBuilder(this)
-            .setTitle("图片已保存过")
-            .setMessage("该壁纸（${day.startDate}）已经保存到 Pictures/Toolbox，是否替换为新版本？")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("替换") { _, _ ->
+            .setTitle(L10n.text(R.string.l10n_image_already_saved))
+            .setMessage(L10n.text(R.string.l10n_this_wallpaper_is_already_in_pictures_toolbox_replac, day.startDate))
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null)
+            .setPositiveButton(L10n.text(R.string.l10n_replace)) { _, _ ->
                 repo.saveDayForce(day, orientation) { result -> toastSaveResult(result) }
             }
             .show()
     }
 
-    /** ViewPager2 页面适配器：0 = 横屏 UHD，1 = 竖屏 UHD。 */
+    /** ViewPager2 adapter: 0 = landscape UHD, 1 = portrait UHD. */
     private inner class PageAdapter(private val data: BingWallpaperDay) :
         RecyclerView.Adapter<PageAdapter.PageHolder>() {
 
@@ -80,10 +77,34 @@ class BingWallpaperDetailActivity : BaseActivity() {
             holder.bind(position)
         }
 
+        override fun onViewRecycled(holder: PageHolder) {
+            holder.invalidate()
+            super.onViewRecycled(holder)
+        }
+
         inner class PageHolder(private val binding: ItemBingWallpaperPageBinding) :
             RecyclerView.ViewHolder(binding.root) {
 
+            private var bindGeneration = 0L
+
+            fun invalidate() {
+                bindGeneration++
+                binding.pageImage.setImageDrawable(null)
+            }
+
             fun bind(position: Int) {
+                val generation = ++bindGeneration
+                fun stillBound(): Boolean = generation == bindGeneration &&
+                    bindingAdapterPosition != RecyclerView.NO_POSITION && !isDestroyed && !isFinishing
+
+                fun loadImage(file: java.io.File) {
+                    repo.decodePreviewAsync(data, file, screenMaxDim()) { bitmap ->
+                        if (!stillBound()) return@decodePreviewAsync
+                        binding.pageProgress.visibility = View.GONE
+                        if (bitmap != null) binding.pageImage.setImageBitmap(bitmap)
+                    }
+                }
+
                 val orientation = if (position == 0) Orientation.LANDSCAPE else Orientation.PORTRAIT
                 val file = if (orientation == Orientation.LANDSCAPE) {
                     data.landscapeUhdFile(repo.cacheDir)
@@ -94,7 +115,7 @@ class BingWallpaperDetailActivity : BaseActivity() {
                 binding.pageProgress.visibility = View.VISIBLE
                 binding.pageImage.setImageDrawable(null)
                 binding.pageSaveButton.text =
-                    if (orientation == Orientation.LANDSCAPE) "保存横屏 UHD" else "保存竖屏 UHD"
+                    if (orientation == Orientation.LANDSCAPE) L10n.text(R.string.l10n_save_landscape_uhd) else L10n.text(R.string.l10n_save_portrait_uhd)
 
                 binding.pageSaveButton.setOnClickListener {
                     repo.saveDayWithDedup(data, orientation,
@@ -103,12 +124,13 @@ class BingWallpaperDetailActivity : BaseActivity() {
                 }
 
                 if (file.exists()) {
-                    loadImage(file, binding.pageImage, binding.pageProgress, this)
+                    loadImage(file)
                 } else if (orientation == Orientation.PORTRAIT) {
-                    // 竖屏 4K 未生成：先生成再解码显示。
+                    // Generate missing portrait 4K wallpaper before decoding and displaying it.
                     repo.ensurePortrait(data) { generated ->
-                        if (generated != null && generated.exists() && !isDestroyed) {
-                            loadImage(generated, binding.pageImage, binding.pageProgress, this)
+                        if (!stillBound()) return@ensurePortrait
+                        if (generated != null && generated.exists()) {
+                            loadImage(generated)
                         } else {
                             binding.pageProgress.visibility = View.GONE
                         }
@@ -120,15 +142,9 @@ class BingWallpaperDetailActivity : BaseActivity() {
         }
     }
 
-    private fun loadImage(file: File, image: ImageView, progress: LinearProgressIndicator, holder: PageAdapter.PageHolder? = null) {
-        repo.decodePreviewAsync(day!!, file, screenMaxDim()) { bitmap ->
-            if (holder != null) {
-                val pos = holder.bindingAdapterPosition
-                if (pos == RecyclerView.NO_POSITION) return@decodePreviewAsync
-            }
-            progress.visibility = View.GONE
-            if (bitmap != null) image.setImageBitmap(bitmap)
-        }
+    override fun onDestroy() {
+        binding.detailPager.adapter = null
+        super.onDestroy()
     }
 
     companion object {

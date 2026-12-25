@@ -11,7 +11,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
-        <!-- 图片区域 -->
+        <!-- Image area. -->
         <ImageView
             android:id="@+id/image_bing"
             android:scaleType="centerCrop"
@@ -29,7 +29,7 @@
 
 
 
-<!--            搜索框-->
+<!-- Search box. -->
             <LinearLayout
                 android:id="@+id/searchContainer"
                 android:tag="responsive_content"
@@ -66,7 +66,7 @@
                     android:layout_height="wrap_content" />
             </LinearLayout>
 
-        <!-- 底部导航栏 -->
+        <!-- Bottom navigation bar. -->
         <LinearLayout
             android:id="@+id/nav_bottom"
             android:layout_alignParentBottom="true"
