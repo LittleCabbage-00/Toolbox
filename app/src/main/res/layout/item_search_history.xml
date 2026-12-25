@@ -15,7 +15,7 @@
     <ImageView
         android:layout_width="24dp"
         android:layout_height="24dp"
-        android:contentDescription="历史记录"
+        android:contentDescription="@string/l10n_history"
         android:src="@drawable/ic_history_24"
         app:tint="?attr/colorControlNormal" />
 
@@ -48,7 +48,7 @@
         style="@style/Widget.Toolbox.IconButton"
         android:layout_width="48dp"
         android:layout_height="48dp"
-        android:contentDescription="删除这条历史记录"
+        android:contentDescription="@string/l10n_delete_this_history_item"
         android:text=""
         app:icon="@drawable/ic_delete_24"
         app:iconTint="?attr/colorError" />

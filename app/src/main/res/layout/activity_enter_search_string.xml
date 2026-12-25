@@ -45,7 +45,7 @@
                 <ImageView
                     android:layout_width="24dp"
                     android:layout_height="24dp"
-                    android:contentDescription="搜索"
+                    android:contentDescription="@string/l10n_search"
                     android:src="@drawable/ic_search_24"
                     app:tint="?attr/colorOnSurface" />
 
@@ -56,7 +56,7 @@
                     android:layout_marginStart="12dp"
                     android:layout_weight="1"
                     android:background="@android:color/transparent"
-                    android:hint="搜索或输入网址"
+                    android:hint="@string/l10n_search_or_enter_a_url"
                     android:imeOptions="actionSearch"
                     android:inputType="textUri"
                     android:maxLines="1"
@@ -67,7 +67,7 @@
                     style="@style/Widget.Toolbox.IconButton"
                     android:layout_width="48dp"
                     android:layout_height="48dp"
-                    android:contentDescription="关闭搜索"
+                    android:contentDescription="@string/l10n_close_search"
                     android:text=""
                     app:icon="@drawable/ic_close_24" />
             </LinearLayout>
@@ -98,7 +98,7 @@
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
-                        android:contentDescription="最近浏览"
+                        android:contentDescription="@string/l10n_recent_browsing"
                         android:src="@drawable/ic_history_24"
                         app:tint="?attr/colorPrimary" />
 
@@ -107,7 +107,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="12dp"
                         android:layout_weight="1"
-                        android:text="最近浏览"
+                        android:text="@string/l10n_recent_browsing"
                         android:textAppearance="@style/TextAppearance.MaterialComponents.Subtitle1" />
 
                     <com.google.android.material.button.MaterialButton
@@ -115,7 +115,7 @@
                         style="@style/Widget.Toolbox.IconButton"
                         android:layout_width="48dp"
                         android:layout_height="48dp"
-                        android:contentDescription="删除全部历史记录"
+                        android:contentDescription="@string/l10n_delete_all_history_610"
                         android:text=""
                         app:icon="@drawable/ic_delete_24"
                         app:iconTint="?attr/colorError" />

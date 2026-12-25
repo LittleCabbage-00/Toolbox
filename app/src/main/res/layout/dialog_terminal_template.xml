@@ -11,7 +11,7 @@
         style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="模板名称">
+        android:hint="@string/l10n_template_name">
 
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/templateTitleInput"
@@ -26,7 +26,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
-        android:hint="Shell 命令">
+        android:hint="@string/l10n_shell_command">
 
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/templateCommandInput"

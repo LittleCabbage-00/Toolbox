@@ -11,7 +11,7 @@
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         android:background="?attr/colorPrimary"
-        android:title="软件设置"
+        android:title="@string/l10n_settings"
         android:titleTextColor="@android:color/white" />
 
     <androidx.core.widget.NestedScrollView
@@ -31,7 +31,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
-                android:text="主页"
+                android:text="@string/l10n_home"
                 android:textColor="?attr/colorPrimary"
                 android:textAppearance="@style/TextAppearance.MaterialComponents.Subtitle2" />
 
@@ -45,7 +45,21 @@
                         android:id="@+id/wallpaperSwitch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="显示 Bing 每日壁纸" />
+                        android:text="@string/l10n_show_bing_daily_wallpaper" />
+                    <LinearLayout
+                        android:id="@+id/languageRow"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:orientation="vertical"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/app_language" android:textAppearance="@style/TextAppearance.MaterialComponents.Body1" />
+                        <TextView android:id="@+id/languageValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAppearance="@style/TextAppearance.MaterialComponents.Caption" />
+                    </LinearLayout>
                     <LinearLayout
                         android:id="@+id/themeModeRow"
                         android:layout_width="match_parent"
@@ -56,7 +70,7 @@
                         android:orientation="vertical"
                         android:paddingTop="12dp"
                         android:paddingBottom="12dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="外观主题" android:textAppearance="@style/TextAppearance.MaterialComponents.Body1" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/l10n_appearance_theme" android:textAppearance="@style/TextAppearance.MaterialComponents.Body1" />
                         <TextView android:id="@+id/themeModeValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAppearance="@style/TextAppearance.MaterialComponents.Caption" />
                     </LinearLayout>
                     <LinearLayout
@@ -69,7 +83,7 @@
                         android:orientation="vertical"
                         android:paddingTop="12dp"
                         android:paddingBottom="12dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="浏览器主页" android:textAppearance="@style/TextAppearance.MaterialComponents.Body1" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/l10n_browser_homepage" android:textAppearance="@style/TextAppearance.MaterialComponents.Body1" />
                         <TextView android:id="@+id/homepageValue" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:textAppearance="@style/TextAppearance.MaterialComponents.Caption" />
                     </LinearLayout>
                 </LinearLayout>
@@ -80,7 +94,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
                 android:layout_marginBottom="8dp"
-                android:text="壁纸保存"
+                android:text="@string/l10n_wallpaper_saving"
                 android:textColor="?attr/colorPrimary"
                 android:textAppearance="@style/TextAppearance.MaterialComponents.Subtitle2" />
 
@@ -96,7 +110,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="保存今天的壁纸"
+                        android:text="@string/l10n_save_today_s_wallpaper"
                         app:icon="@drawable/ic_download_24"
                         app:iconSize="20dp" />
                     <com.google.android.material.button.MaterialButton
@@ -105,7 +119,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="14 天壁纸"
+                        android:text="@string/l10n_14_day_wallpaper_gallery"
                         app:icon="@drawable/ic_photo_library_24"
                         app:iconSize="20dp" />
                 </LinearLayout>
@@ -116,7 +130,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
                 android:layout_marginBottom="8dp"
-                android:text="搜索与隐私"
+                android:text="@string/l10n_search_and_privacy"
                 android:textColor="?attr/colorPrimary"
                 android:textAppearance="@style/TextAppearance.MaterialComponents.Subtitle2" />
 
@@ -127,14 +141,14 @@
                 >
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
                     <LinearLayout android:id="@+id/searchEngineRow" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="?attr/selectableItemBackground" android:clickable="true" android:focusable="true" android:orientation="vertical" android:paddingBottom="12dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="默认搜索引擎" android:textAppearance="@style/TextAppearance.MaterialComponents.Body1" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/l10n_default_search_engine" android:textAppearance="@style/TextAppearance.MaterialComponents.Body1" />
                         <TextView android:id="@+id/searchEngineValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAppearance="@style/TextAppearance.MaterialComponents.Caption" />
                     </LinearLayout>
-                    <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/saveHistorySwitch" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="保存浏览历史记录" />
-                    <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/showSearchHistorySwitch" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="搜索界面显示历史记录" />
-                    <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/showBookmarkBarSwitch" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="浏览器地址栏下方显示收藏栏" />
-                    <com.google.android.material.button.MaterialButton android:id="@+id/openHistoryButton" style="@style/Widget.MaterialComponents.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="查看历史记录" app:icon="@drawable/ic_history_24" app:iconSize="20dp" />
-                    <com.google.android.material.button.MaterialButton android:id="@+id/clearHistoryButton" style="@style/Widget.MaterialComponents.Button.TextButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="清空全部历史记录" android:textColor="?attr/colorError" app:icon="@drawable/ic_delete_24" app:iconTint="?attr/colorError" />
+                    <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/saveHistorySwitch" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/l10n_save_browsing_history" />
+                    <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/showSearchHistorySwitch" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/l10n_show_history_on_search_screen" />
+                    <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/showBookmarkBarSwitch" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/l10n_show_bookmark_bar_below_address_bar" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/openHistoryButton" style="@style/Widget.MaterialComponents.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/l10n_view_history" app:icon="@drawable/ic_history_24" app:iconSize="20dp" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/clearHistoryButton" style="@style/Widget.MaterialComponents.Button.TextButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/l10n_clear_all_history_599" android:textColor="?attr/colorError" app:icon="@drawable/ic_delete_24" app:iconTint="?attr/colorError" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -143,7 +157,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
                 android:layout_marginBottom="8dp"
-                android:text="网页行为"
+                android:text="@string/l10n_web_behavior"
                 android:textColor="?attr/colorPrimary"
                 android:textAppearance="@style/TextAppearance.MaterialComponents.Subtitle2" />
 
@@ -153,24 +167,24 @@
                 android:layout_height="wrap_content"
                 >
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
-                    <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/javascriptSwitch" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="允许 JavaScript" />
-                    <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/blockThirdPartyCookiesSwitch" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="阻止第三方 Cookie" />
-                    <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/adBlockSwitch" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="屏蔽网页广告" />
+                    <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/javascriptSwitch" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/l10n_allow_javascript" />
+                    <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/blockThirdPartyCookiesSwitch" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/l10n_block_third_party_cookies" />
+                    <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/adBlockSwitch" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/l10n_block_web_ads" />
                     <TextView android:id="@+id/adBlockStatusValue" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="16dp" android:layout_marginTop="2dp" android:textAppearance="@style/TextAppearance.MaterialComponents.Caption" />
-                    <com.google.android.material.button.MaterialButton android:id="@+id/updateAdBlockRulesButton" style="@style/Widget.MaterialComponents.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="更新广告拦截规则" app:icon="@drawable/ic_refresh_24" app:iconSize="20dp" />
-                    <com.google.android.material.button.MaterialButton android:id="@+id/clearBrowserDataButton" style="@style/Widget.MaterialComponents.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="清理 Cookie、缓存和网页存储" app:icon="@drawable/ic_delete_24" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/updateAdBlockRulesButton" style="@style/Widget.MaterialComponents.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/l10n_update_ad_blocking_rules" app:icon="@drawable/ic_refresh_24" app:iconSize="20dp" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/clearBrowserDataButton" style="@style/Widget.MaterialComponents.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/l10n_clear_cookies_cache_and_web_storage" app:icon="@drawable/ic_delete_24" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:layout_marginBottom="8dp" android:text="媒体下载" android:textColor="?attr/colorPrimary" android:textAppearance="@style/TextAppearance.MaterialComponents.Subtitle2" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:layout_marginBottom="8dp" android:text="@string/l10n_media_downloads" android:textColor="?attr/colorPrimary" android:textAppearance="@style/TextAppearance.MaterialComponents.Subtitle2" />
             <com.google.android.material.card.MaterialCardView style="@style/Widget.Toolbox.Card" android:layout_width="match_parent" android:layout_height="wrap_content">
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
                     <LinearLayout android:id="@+id/videoFormatRow" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="?attr/selectableItemBackground" android:clickable="true" android:focusable="true" android:orientation="vertical" android:padding="12dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="嗅探视频自动转换格式" android:textAppearance="@style/TextAppearance.MaterialComponents.Body1" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/l10n_automatic_video_conversion_format" android:textAppearance="@style/TextAppearance.MaterialComponents.Body1" />
                         <TextView android:id="@+id/videoFormatValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAppearance="@style/TextAppearance.MaterialComponents.Caption" />
                     </LinearLayout>
                     <LinearLayout android:id="@+id/audioFormatRow" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="?attr/selectableItemBackground" android:clickable="true" android:focusable="true" android:orientation="vertical" android:padding="12dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="嗅探音频自动转换格式" android:textAppearance="@style/TextAppearance.MaterialComponents.Body1" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/l10n_automatic_audio_conversion_format" android:textAppearance="@style/TextAppearance.MaterialComponents.Body1" />
                         <TextView android:id="@+id/audioFormatValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAppearance="@style/TextAppearance.MaterialComponents.Caption" />
                     </LinearLayout>
                 </LinearLayout>

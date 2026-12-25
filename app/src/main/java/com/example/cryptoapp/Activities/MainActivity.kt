@@ -1,5 +1,7 @@
 package com.example.cryptoapp.Activities
 
+import com.example.cryptoapp.L10n
+
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -43,10 +45,10 @@ class MainActivity : BaseActivity() {
     private lateinit var navigation: NavigationView
     @Volatile
     private var wallpaperLoading = false
-    /** 真正显示过壁纸图片才算 true；深色底占位不算，避免铺底后永久锁死后续加载。 */
+    /** Only true after a wallpaper image has appeared; a dark placeholder must not permanently prevent loading. */
     @Volatile
     private var wallpaperReady = false
-    /** 首次启动网络未就绪时的延时重试计数，最多重试 2 次避免无限循环。 */
+    /** Delay and retry twice at most if the network is unavailable at first launch. */
     private var wallpaperRetryCount = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,18 +74,18 @@ class MainActivity : BaseActivity() {
 
         searchText.setOnClickListener { openSearch(searchText) }
         searchButton.setOnClickListener { openSearch(searchText) }
-        // 首帧绘制完成后再显示提示，避免启动阶段同时测量抽屉、卡片和 Snackbar。
+        // Show the message after the first frame to avoid measuring the drawer, cards and Snackbar together at startup.
         searchText.postDelayed({
             if (!isFinishing && !isDestroyed) {
-                Snackbar.make(searchText, "当前搜索引擎：" + config.getString("method_name", "必应"),
+                Snackbar.make(searchText, L10n.text(R.string.l10n_current_search_engine) + BrowserPreferences.searchEngineName(config.getInt(BrowserPreferences.METHOD_INDEX, 0)),
                     Snackbar.LENGTH_SHORT).show()
             }
         }, 350L)
 
         setNavigationSelection(R.id.home)
         navigation.setNavigationItemSelectedListener { item ->
-            // 菜单分组用于标题展示，默认会允许每个分组各保留一个选中项。
-            // 统一清除后再选中，确保抽屉内始终只有当前入口高亮。
+            // Menu groups serve as headings; by default each group can retain its own selection.
+            // Clear all selections before selecting the current entry so only one drawer item is highlighted.
             setNavigationSelection(item.itemId)
             handleNavigation(item.itemId)
             drawer.closeDrawer(GravityCompat.START)
@@ -94,7 +96,7 @@ class MainActivity : BaseActivity() {
     override fun onStart() {
         super.onStart()
         if (config.getBoolean("bing_pic_check", true)) {
-            // 壁纸真正显示过就不再重载。深色底占位不视为已就绪，网络恢复后会继续加载。
+            // Do not reload a wallpaper already shown. A dark placeholder is not ready; load when the network recovers.
             if (wallpaperReady) return
             if (!wallpaperLoading) ensureBingWallpaper()
         } else {
@@ -105,12 +107,12 @@ class MainActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
-        // 抽屉所属的 MainActivity 就是主页本身；从任意工具页返回后，恢复“主页”高亮，
-        // 避免工具入口仍被选中而实际画面已经是主页。
+        // MainActivity is the drawer's Home screen. Restore the Home highlight when returning from any tool,
+        // so the drawer does not highlight a tool while Home is displayed.
         if (::navigation.isInitialized) setNavigationSelection(R.id.home)
     }
 
-    /** 把搜索框定位到屏幕下 1/3 处：距屏幕底部高度 = 屏高/3，随屏幕尺寸相对变化。 */
+    /** Position the search box one-third of the screen height above the bottom, scaling with screen size. */
     private fun positionSearchAtLowerThird() {
         val searchContainer = findViewById<View>(R.id.searchContainer) ?: return
         val params = searchContainer.layoutParams as RelativeLayout.LayoutParams
@@ -120,7 +122,7 @@ class MainActivity : BaseActivity() {
 
     private fun openSearch(source: TextView) {
         startActivity(Intent(this, EnterSearchStringFragment::class.java))
-        // 搜索页自身处理输入框滑入 + 遮罩淡入，禁用系统默认转场避免叠加。
+        // The search page handles its own slide and scrim fade-in; disable the default transition to avoid overlap.
         overridePendingTransition(0, 0)
     }
 
@@ -155,7 +157,7 @@ class MainActivity : BaseActivity() {
     }
 
     private fun openScannerWithPermission() {
-        // 扫码页在真正创建相机预览前申请权限；即使拒绝也能使用图库识别。
+        // Request permission before creating the live scanner preview. Gallery recognition remains available on denial.
         startActivity(Intent(this, CaptureActivity::class.java))
     }
 
@@ -165,7 +167,6 @@ class MainActivity : BaseActivity() {
                 .putBoolean("bing_pic_check", true)
                 .putString("home_url", "https://cn.bing.com")
                 .putString("search_method", "https://cn.bing.com/search?q=")
-                .putString("method_name", "必应")
                 .putInt("method_num", 0)
                 .putBoolean(BrowserPreferences.SAVE_HISTORY, true)
                 .putBoolean(BrowserPreferences.SHOW_SEARCH_HISTORY, true)
@@ -177,9 +178,9 @@ class MainActivity : BaseActivity() {
         }
     }
 
-    // ------------------------------------------------------------------ Bing 壁纸
+    // ------------------------------------------------------------------ Bing wallpaper
 
-    /** 入口：先展示本地缓存避免白屏，再后台确认 Bing 是否换图并启动后台预取。 */
+    /** Display the local cache first to avoid a white screen, then check for Bing image changes and prefetch in the background. */
     private fun ensureBingWallpaper() {
         showCachedWallpaper()
         val repo = BingWallpaperRepository.get(this)
@@ -194,8 +195,8 @@ class MainActivity : BaseActivity() {
             Log.d(TAG, "ensureBing: portraitScreen=" + isScreenPortrait(this) +
                 " landscapeLen=" + landscape.length() + " screenDim=" + screenMaxDim())
             if (isScreenPortrait(this) && landscape.exists()) {
-                // 竖屏：确保按屏幕比例生成/重建竖屏图（旧 9:16 缓存比例不符会被重建），
-                // 显示才不会"只占一部分"。确保成功后回调并显示。
+                // In portrait, generate or rebuild a wallpaper fitted to the screen, replacing outdated 9:16 caches;
+                // this avoids partial display. Call back and show the image after success.
                 repo.ensurePortrait(day) { portrait ->
                     if (portrait == null || !portrait.exists() || isFinishing || isDestroyed) {
                         wallpaperLoading = false
@@ -231,13 +232,13 @@ class MainActivity : BaseActivity() {
             }
             wallpaperLoading = false
             crossFadeWallpaper(bitmap)
-            // 过渡结束后再按新图亮度调整顶栏前景，避免动画期间忽明忽暗。
+            // Adjust toolbar foreground based on the new image brightness after the transition to avoid flickering.
             bingImage.postDelayed({
                 if (!isFinishing && !isDestroyed) applyToolbarContrast(bitmap)
             }, 650L)
         }, {
             wallpaperLoading = false
-            // 首次启动网络可能尚未就绪，若真正壁纸未显示过（深色底不算）则限次延时重试。
+            // If the network is initially unavailable and no actual wallpaper has appeared, retry after a bounded delay.
             if (!wallpaperReady && wallpaperRetryCount < 2
                 && !isFinishing && !isDestroyed) {
                 wallpaperRetryCount++
@@ -253,24 +254,24 @@ class MainActivity : BaseActivity() {
     }
 
     /**
-     * 两级加载本地缓存壁纸：
-     * 1. 首帧主线程同步解码小缩略图（4K 采样 1/8，约 20ms）立即显示，避免露出白底；
-     * 2. 后台线程解码全尺寸后交叉淡化升级到清晰图。
-     * 只有首次安装（无缓存）才会短暂白屏，之后复用缓存首帧即有图。
+     * Two-stage loading of cached wallpaper:
+     * 1. Decode a small thumbnail on the main thread (4K sampled at 1/8, about 20 ms) for the first frame.
+     * 2. Decode full resolution in the background and crossfade to the sharp image.
+     * Only an initial installation without a cache may briefly show white; later launches have a cached first frame.
      */
     private fun showCachedWallpaper() {
-        // 只有真正显示过图片才跳过；深色底占位不算，允许重试时重新进入检查缓存。
+        // Skip only after an actual image has appeared. A dark placeholder permits cache checks on retries.
         if (wallpaperReady) return
         val repo = BingWallpaperRepository.get(this)
         val image = firstCachedDisplay(repo)
         Log.d(TAG, "showCached: file=" + image.absolutePath + " exists=" + image.exists() +
             " len=" + image.length())
         if (!image.exists()) {
-            // 首次安装无缓存：先铺深色底，避免下载完成前的纯白刺眼。
+            // No cache on first install: use a dark background to avoid a bright white screen before download completes.
             bingImage.setImageDrawable(ColorDrawable(Color.parseColor("#1A1A1A")))
             return
         }
-        // 首帧占位：小图解码极快，保证第一帧就有内容。
+        // First-frame placeholder: decoding the small image is fast enough to show content immediately.
         val placeholder = repo.decodeSampled(image, 640)
         Log.d(TAG, "showCached: placeholder=" +
             (if (placeholder != null) "${placeholder.width}x${placeholder.height}" else "null"))
@@ -278,14 +279,14 @@ class MainActivity : BaseActivity() {
             bingImage.setImageBitmap(placeholder)
             wallpaperReady = true
             applyToolbarContrast(placeholder)
-            // 窗口 insets 可能尚未就绪，等第一帧布局完成后按占位图重算一次状态栏亮度。
+            // Window insets may not be ready. Recalculate status bar brightness from the placeholder after layout.
             bingImage.post {
                 if (!isFinishing && !isDestroyed && bingImage.drawable != null) {
                     applyToolbarContrast(placeholder)
                 }
             }
         }
-        // 后台升级到全尺寸：占位小图作为交叉淡化起点，过渡平滑。
+        // Upgrade to full resolution in the background, using the thumbnail as a smooth crossfade starting point.
         Thread(Runnable {
             val cached = repo.decodeSampled(image, screenMaxDim()) ?: return@Runnable
             runOnUiThread {
@@ -293,7 +294,7 @@ class MainActivity : BaseActivity() {
                     cached.recycle()
                 } else {
                     crossFadeWallpaper(cached)
-                    // 过渡结束后再按全尺寸图亮度调整顶栏前景。
+                    // Adjust toolbar foreground to the full-size image brightness after the transition.
                     bingImage.postDelayed({
                         if (!isFinishing && !isDestroyed) applyToolbarContrast(cached)
                     }, 650L)
@@ -302,11 +303,11 @@ class MainActivity : BaseActivity() {
         }, "bing-cache-load").start()
     }
 
-    /** 优先按当前方向读取日期化 UHD 缓存，其次回退 legacy 单图。 */
+    /** Prefer the dated UHD cache for the current orientation; fall back to the legacy single image. */
     private fun firstCachedDisplay(repo: BingWallpaperRepository): File {
         val dir = repo.cacheDir
         val portrait = isScreenPortrait(this)
-        // 读取 wallpaper.date 找对应日期文件。
+        // Read wallpaper.date to locate the corresponding dated file.
         val dateFile = File(dir, "wallpaper.date")
         if (dateFile.exists()) {
             val date = readDate(dateFile)
@@ -336,7 +337,7 @@ class MainActivity : BaseActivity() {
     private fun screenMaxDim(): Int =
         maxOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
 
-    /** 600ms 交叉淡化：有旧图时新旧交叉，首次加载从透明淡入，避免直接闪现。 */
+    /** 600 ms crossfade: blend old and new images, or fade in from transparent on first load. */
     private fun crossFadeWallpaper(newBitmap: Bitmap) {
         wallpaperReady = true
         val oldDrawable = bingImage.drawable
@@ -349,23 +350,23 @@ class MainActivity : BaseActivity() {
     }
 
     /**
-     * 分别按状态栏区域和顶栏区域的图片亮度决定前景色：
-     * - 状态栏图标：只采样状态栏高度那一窄条，亮底→深色图标，暗底→浅色图标；
-     * - 顶栏标题/导航图标：采样状态栏下方 toolbar 区域。
-     * 保证图片深浅变化时，状态栏与顶栏前景始终与局部背景有足够对比度。
+     * Choose foreground colors separately based on image brightness in the status bar and toolbar areas:
+     * - Status bar icons: sample only the narrow status bar strip; dark icons on light backgrounds and vice versa.
+     * - Toolbar title/navigation icons: sample the toolbar below the status bar.
+     * Ensure adequate contrast against the local background regardless of changes in image brightness.
      */
     private fun applyToolbarContrast(bitmap: Bitmap) {
         if (isFinishing || isDestroyed || bingImage.width <= 0) return
         val viewW = bingImage.width
         val viewH = bingImage.height
-        // centerCrop：缩放比例取大者，裁剪居中。
+        // centerCrop: use the larger scale ratio and crop centrally.
         val scale = maxOf(viewW / bitmap.width.toFloat(), viewH / bitmap.height.toFloat())
         val cropW = (viewW / scale).toInt()
         val cropH = (viewH / scale).toInt()
         val offX = (bitmap.width - cropW) / 2
         val offY = (bitmap.height - cropH) / 2
 
-        // 状态栏高度（屏幕顶部透明区域），顶栏在其下方。
+        // Status bar height (transparent top strip); the toolbar is below it.
         var statusBarHeight = 0
         val insets = ViewCompat.getRootWindowInsets(bingImage)?.getInsets(
             androidx.core.view.WindowInsetsCompat.Type.statusBars())
@@ -373,20 +374,20 @@ class MainActivity : BaseActivity() {
         val toolbarTop = statusBarHeight
         val toolbarBottom = minOf(toolbarTop + toolbar.height, viewH)
 
-        // 状态栏区域：采样图片 y ∈ [0, 状态栏高度] 的亮度。
+        // Status bar: sample image brightness for y from 0 to the status bar height.
         val statusLight = sampleRegionBrightness(bitmap, offX, offY, cropW, cropH, 0, statusBarHeight, scale)
-        // 顶栏区域：采样 y ∈ [状态栏高度, 状态栏+toolbar] 的亮度。
+        // Toolbar: sample image brightness from status bar height through toolbar height.
         val toolbarLight = sampleRegionBrightness(bitmap, offX, offY, cropW, cropH, toolbarTop, toolbarBottom, scale)
 
         val fg = if (toolbarLight) 0xFF1A1A1A.toInt() else 0xFFFFFFFF.toInt()
         toolbar.setTitleTextColor(fg)
         val icon = toolbar.navigationIcon
         if (icon != null) DrawableCompat.setTint(icon, fg)
-        // 状态栏图标：按状态栏局部亮度独立判断，亮底→深色图标（light=true）。
+        // Status bar icons use their own local brightness; light background means dark icons (light=true).
         ViewCompat.getWindowInsetsController(bingImage)?.setAppearanceLightStatusBars(statusLight)
     }
 
-    /** 采样图片 crop 区域中屏幕 y∈[top,bottom) 一段的平均亮度是否偏亮。 */
+    /** Check whether average brightness in the image crop for screen y in [top,bottom) is light. */
     private fun sampleRegionBrightness(bitmap: Bitmap, offX: Int, offY: Int, cropW: Int, cropH: Int,
                                        top: Int, bottom: Int, scale: Float): Boolean {
         val topY = minOf(offY + (top / scale).toInt(), offY + cropH)
@@ -410,7 +411,7 @@ class MainActivity : BaseActivity() {
 
     private fun cancelWallpaperLoad() {
         wallpaperLoading = false
-        // 关闭壁纸功能或销毁时复位就绪状态，重新开启后才会再次加载。
+        // Reset readiness when wallpaper is disabled or the activity is destroyed so enabling it again reloads.
         wallpaperReady = false
     }
 

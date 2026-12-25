@@ -1,5 +1,7 @@
 package com.example.cryptoapp.Activities
 
+import com.example.cryptoapp.L10n
+
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -25,7 +27,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import java.util.Locale
 
-/** 应用内下载管理页：显示持久化记录，并复用通知中的暂停、继续和取消操作。 */
+/** In-app download manager displays persistent records and shares notification pause, resume and cancel actions. */
 class BrowserDownloadsActivity : BaseActivity() {
     private lateinit var binding: ActivityBrowserDownloadsBinding
     private lateinit var store: BrowserDownloadStore
@@ -91,37 +93,37 @@ class BrowserDownloadsActivity : BaseActivity() {
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             )
         } catch (_: ActivityNotFoundException) {
-            Snackbar.make(binding.root, "没有应用可以打开这种文件", Snackbar.LENGTH_SHORT).show()
+            Snackbar.make(binding.root, L10n.text(R.string.l10n_no_app_can_open_this_file_type), Snackbar.LENGTH_SHORT).show()
         }
     }
 
     private fun confirmClearFinished() {
-        MaterialAlertDialogBuilder(this).setTitle("清除已结束的下载记录？")
-            .setMessage("只删除记录，不会删除 Download/Toolbox 中已经下载的文件。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("清除") { _, _ -> store.clearFinished(); refresh() }
+        MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_clear_completed_download_records))
+            .setMessage(L10n.text(R.string.l10n_only_records_will_be_removed_files_in_download_toolb))
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null)
+            .setPositiveButton(L10n.text(R.string.l10n_clear_99)) { _, _ -> store.clearFinished(); refresh() }
             .show()
     }
 
     private fun confirmDeleteRecord(record: BrowserDownloadStore.DownloadRecord) {
         val checkBox = com.google.android.material.checkbox.MaterialCheckBox(this).apply {
-            text = "同时删除 Download/Toolbox 中的文件"
+            text = L10n.text(R.string.l10n_also_delete_files_from_download_toolbox)
             setPadding(24.dp(), 8.dp(), 24.dp(), 8.dp())
             isEnabled = record.localUri.isNotBlank()
         }
         MaterialAlertDialogBuilder(this)
-            .setTitle("删除这条下载任务？")
-            .setMessage("未勾选时只删除应用内记录。")
+            .setTitle(L10n.text(R.string.l10n_delete_this_download))
+            .setMessage(L10n.text(R.string.l10n_if_unchecked_only_the_in_app_record_will_be_deleted))
             .setView(checkBox)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("删除") { _, _ ->
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null)
+            .setPositiveButton(L10n.text(R.string.l10n_delete)) { _, _ ->
                 if (checkBox.isChecked && record.localUri.isNotBlank()) {
                     runCatching { contentResolver.delete(Uri.parse(record.localUri), null, null) }
                 }
                 store.delete(record.id)
                 refresh()
                 Snackbar.make(binding.root,
-                    if (checkBox.isChecked) "文件和记录已删除" else "记录已删除",
+                    if (checkBox.isChecked) L10n.text(R.string.l10n_file_and_record_deleted) else L10n.text(R.string.l10n_record_deleted),
                     Snackbar.LENGTH_SHORT).show()
             }.show()
     }
@@ -154,7 +156,7 @@ private class DownloadAdapter(
                 else R.drawable.ic_pause_24
             )
             pauseResumeButton.contentDescription =
-                if (record.status == BrowserDownloadStore.STATUS_PAUSED) "继续下载" else "暂停下载"
+                if (record.status == BrowserDownloadStore.STATUS_PAUSED) L10n.text(R.string.l10n_resume_download) else L10n.text(R.string.l10n_pause_download)
             progressIndicator.isIndeterminate = active && record.total <= 0
             progressIndicator.progress = when {
                 record.status == BrowserDownloadStore.STATUS_COMPLETED -> 100
@@ -187,11 +189,11 @@ private class DownloadAdapter(
         }
 
         private fun statusLabel(record: BrowserDownloadStore.DownloadRecord) = when (record.status) {
-            BrowserDownloadStore.STATUS_DOWNLOADING -> "正在下载"
-            BrowserDownloadStore.STATUS_PAUSED -> "已暂停"
-            BrowserDownloadStore.STATUS_COMPLETED -> "下载完成 · 点击打开"
-            BrowserDownloadStore.STATUS_CANCELLED -> "已取消"
-            else -> "下载失败"
+            BrowserDownloadStore.STATUS_DOWNLOADING -> L10n.text(R.string.l10n_downloading)
+            BrowserDownloadStore.STATUS_PAUSED -> L10n.text(R.string.l10n_paused)
+            BrowserDownloadStore.STATUS_COMPLETED -> L10n.text(R.string.l10n_download_complete_tap_to_open)
+            BrowserDownloadStore.STATUS_CANCELLED -> L10n.text(R.string.l10n_cancelled)
+            else -> L10n.text(R.string.l10n_download_failed)
         }
 
         private fun formatBytes(bytes: Long): String {

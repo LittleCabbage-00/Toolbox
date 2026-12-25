@@ -1,5 +1,8 @@
 package com.example.cryptoapp.Activities
 
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -26,7 +29,7 @@ import com.google.android.material.snackbar.Snackbar
 import java.text.DateFormat
 import java.util.Date
 
-/** 软件设置页。每个选项都直接对应浏览器或主页中的实际行为。 */
+/** Settings screen. Each option corresponds to actual browser or home-screen behavior. */
 class SettingsActivity : BaseActivity() {
     private lateinit var binding: SettingsActivityBinding
     private val preferences by lazy {
@@ -34,10 +37,10 @@ class SettingsActivity : BaseActivity() {
     }
     private val adBlockRules by lazy { AdBlockRuleStore.get(this) }
 
-    /** API ≤ 28 保存到公共目录前需要 WRITE_EXTERNAL_STORAGE 运行时权限；API ≥ 29 MediaStore 无需权限。 */
+    /** API 28 and below needs WRITE_EXTERNAL_STORAGE for public folder saves; MediaStore on API 29+ does not. */
     private val storagePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted -> if (granted) saveTodayWallpaper() else message("未授予存储权限，无法保存壁纸") }
+    ) { granted -> if (granted) saveTodayWallpaper() else message(L10n.text(R.string.l10n_storage_permission_denied_cannot_save_wallpaper)) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,6 +55,7 @@ class SettingsActivity : BaseActivity() {
         binding.openWallpaperGalleryButton.setOnClickListener {
             startActivity(Intent(this, BingWallpaperGalleryActivity::class.java))
         }
+        binding.languageRow.setOnClickListener { showLanguagePicker() }
         binding.themeModeRow.setOnClickListener { showThemePicker() }
         binding.saveHistorySwitch.setOnCheckedChangeListener { _, value ->
             save(BrowserPreferences.SAVE_HISTORY, value)
@@ -77,11 +81,12 @@ class SettingsActivity : BaseActivity() {
     }
 
     private fun bindCurrentValues() = with(binding) {
+        languageValue.text = languageLabels()[selectedLanguageIndex()]
         wallpaperSwitch.isChecked = preferences.getBoolean(BrowserPreferences.BING_WALLPAPER, true)
         themeModeValue.text = when (preferences.getString(BrowserPreferences.THEME_MODE, "system")) {
-            "light" -> "浅色"
-            "dark" -> "深色"
-            else -> "跟随系统"
+            "light" -> L10n.text(R.string.l10n_light)
+            "dark" -> L10n.text(R.string.l10n_dark)
+            else -> L10n.text(R.string.l10n_use_system_setting)
         }
         saveHistorySwitch.isChecked = preferences.getBoolean(BrowserPreferences.SAVE_HISTORY, true)
         showSearchHistorySwitch.isChecked = preferences.getBoolean(BrowserPreferences.SHOW_SEARCH_HISTORY, true)
@@ -92,7 +97,7 @@ class SettingsActivity : BaseActivity() {
         bindAdBlockStatus()
         videoFormatValue.text = preferences.getString(BrowserPreferences.SNIFF_VIDEO_FORMAT, "mp4")?.uppercase()
         audioFormatValue.text = preferences.getString(BrowserPreferences.SNIFF_AUDIO_FORMAT, "mp3")?.uppercase()
-        searchEngineValue.text = preferences.getString(BrowserPreferences.METHOD_NAME, "必应")
+        searchEngineValue.text = BrowserPreferences.searchEngineName(preferences.getInt(BrowserPreferences.METHOD_INDEX, 0))
         homepageValue.text = preferences.getString(BrowserPreferences.HOME_URL, "https://cn.bing.com")
         clearHistoryButton.isEnabled = BrowserHistoryStore(this@SettingsActivity).getAll().isNotEmpty()
     }
@@ -100,18 +105,18 @@ class SettingsActivity : BaseActivity() {
     private fun bindAdBlockStatus() {
         val status = adBlockRules.status()
         val time = if (status.updatedAt > 0) DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-            .format(Date(status.updatedAt)) else "随应用内置"
-        binding.adBlockStatusValue.text = "${status.source} · ${status.count} 条网络规则 · $time"
+            .format(Date(status.updatedAt)) else L10n.text(R.string.l10n_bundled_with_app)
+        binding.adBlockStatusValue.text = L10n.text(R.string.l10n_network_rules, status.source, status.count, time)
     }
 
     private fun updateAdBlockRules() {
         binding.updateAdBlockRulesButton.isEnabled = false
-        binding.updateAdBlockRulesButton.text = "正在更新规则…"
+        binding.updateAdBlockRulesButton.text = L10n.text(R.string.l10n_updating_rules)
         Thread {
             val result = adBlockRules.update()
             runOnUiThread {
                 binding.updateAdBlockRulesButton.isEnabled = true
-                binding.updateAdBlockRulesButton.text = "更新广告拦截规则"
+                binding.updateAdBlockRulesButton.text = L10n.text(R.string.l10n_update_ad_blocking_rules)
                 bindAdBlockStatus()
                 message(result.message)
             }
@@ -120,39 +125,62 @@ class SettingsActivity : BaseActivity() {
 
     private fun showSearchEnginePicker() {
         val engines = listOf(
-            SearchEngine("必应", "https://cn.bing.com", "https://cn.bing.com/search?q="),
-            SearchEngine("搜狗", "https://www.sogou.com", "https://www.sogou.com/web?query="),
-            SearchEngine("百度", "https://www.baidu.com", "https://www.baidu.com/s?wd="),
-            SearchEngine("谷歌", "https://www.google.com", "https://www.google.com/search?q="),
+            SearchEngine(L10n.text(R.string.l10n_bing), "https://cn.bing.com", "https://cn.bing.com/search?q="),
+            SearchEngine(L10n.text(R.string.l10n_sogou), "https://www.sogou.com", "https://www.sogou.com/web?query="),
+            SearchEngine(L10n.text(R.string.l10n_baidu), "https://www.baidu.com", "https://www.baidu.com/s?wd="),
+            SearchEngine(L10n.text(R.string.l10n_google), "https://www.google.com", "https://www.google.com/search?q="),
             SearchEngine("Yandex", "https://yandex.com", "https://yandex.com/search/?text=")
         )
-        MaterialAlertDialogBuilder(this).setTitle("默认搜索引擎")
+        MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_default_search_engine))
             .setSingleChoiceItems(engines.map { it.name }.toTypedArray(), preferences.getInt(BrowserPreferences.METHOD_INDEX, 0)) { dialog, index ->
                 val selected = engines[index]
                 preferences.edit()
                     .putString(BrowserPreferences.HOME_URL, selected.homeUrl)
                     .putString(BrowserPreferences.SEARCH_METHOD, selected.searchUrl)
-                    .putString(BrowserPreferences.METHOD_NAME, selected.name)
                     .putInt(BrowserPreferences.METHOD_INDEX, index).apply()
                 binding.searchEngineValue.text = selected.name
                 binding.homepageValue.text = selected.homeUrl
                 dialog.dismiss()
-            }.setNegativeButton("取消", null).show()
+            }.setNegativeButton(L10n.text(R.string.l10n_cancel), null).show()
+    }
+
+    private fun languageLabels() = arrayOf(
+        getString(R.string.app_language_system),
+        getString(R.string.app_language_english),
+        getString(R.string.app_language_chinese)
+    )
+
+    private fun selectedLanguageIndex(): Int = when (L10n.selectedLanguage()) {
+        "en" -> 1
+        "zh" -> 2
+        else -> 0
+    }
+
+    private fun showLanguagePicker() {
+        val tags = arrayOf("", "en", "zh-Hans")
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.app_language)
+            .setSingleChoiceItems(languageLabels(), selectedLanguageIndex()) { dialog, index ->
+                dialog.dismiss()
+                L10n.setLanguage(tags[index])
+            }
+            .setNegativeButton(R.string.l10n_cancel, null)
+            .show()
     }
 
     private fun showThemePicker() {
         val values = arrayOf("system", "light", "dark")
-        val labels = arrayOf("跟随系统", "浅色", "深色")
+        val labels = arrayOf(L10n.text(R.string.l10n_use_system_setting), L10n.text(R.string.l10n_light), L10n.text(R.string.l10n_dark))
         val current = values.indexOf(preferences.getString(BrowserPreferences.THEME_MODE, "system")).coerceAtLeast(0)
         MaterialAlertDialogBuilder(this)
-            .setTitle("外观主题")
+            .setTitle(L10n.text(R.string.l10n_appearance_theme))
             .setSingleChoiceItems(labels, current) { dialog, index ->
                 preferences.edit().putString(BrowserPreferences.THEME_MODE, values[index]).apply()
                 binding.themeModeValue.text = labels[index]
                 dialog.dismiss()
                 recreate()
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null)
             .show()
     }
 
@@ -162,12 +190,12 @@ class SettingsActivity : BaseActivity() {
         val key = if (video) BrowserPreferences.SNIFF_VIDEO_FORMAT else BrowserPreferences.SNIFF_AUDIO_FORMAT
         val current = values.indexOf(preferences.getString(key, values[0])).coerceAtLeast(0)
         MaterialAlertDialogBuilder(this)
-            .setTitle(if (video) "嗅探视频自动转换格式" else "嗅探音频自动转换格式")
+            .setTitle(if (video) L10n.text(R.string.l10n_automatic_video_conversion_format) else L10n.text(R.string.l10n_automatic_audio_conversion_format))
             .setSingleChoiceItems(labels, current) { dialog, index ->
                 preferences.edit().putString(key, values[index]).apply()
                 if (video) binding.videoFormatValue.text = labels[index] else binding.audioFormatValue.text = labels[index]
                 dialog.dismiss()
-            }.setNegativeButton("取消", null).show()
+            }.setNegativeButton(L10n.text(R.string.l10n_cancel), null).show()
     }
 
     private fun showHomepageEditor() {
@@ -175,9 +203,9 @@ class SettingsActivity : BaseActivity() {
             setText(preferences.getString(BrowserPreferences.HOME_URL, "https://cn.bing.com"))
             setSelectAllOnFocus(true)
         }
-        MaterialAlertDialogBuilder(this).setTitle("自定义浏览器主页").setView(editor)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("保存") { _, _ ->
+        MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_custom_browser_homepage)).setView(editor)
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null)
+            .setPositiveButton(L10n.text(R.string.l10n_save)) { _, _ ->
                 val value = editor.text.toString().trim()
                 val url = if (value.startsWith("http://") || value.startsWith("https://")) value else "https://$value"
                 preferences.edit().putString(BrowserPreferences.HOME_URL, url).apply()
@@ -186,35 +214,35 @@ class SettingsActivity : BaseActivity() {
     }
 
     private fun confirmClearHistory() {
-        MaterialAlertDialogBuilder(this).setTitle("清空全部历史记录？")
-            .setMessage("删除后无法恢复。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("清空") { _, _ ->
+        MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_clear_all_history))
+            .setMessage(L10n.text(R.string.l10n_deleted_items_cannot_be_recovered))
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null)
+            .setPositiveButton(L10n.text(R.string.l10n_clear)) { _, _ ->
                 BrowserHistoryStore(this).clear()
                 binding.clearHistoryButton.isEnabled = false
-                message("历史记录已清空")
+                message(L10n.text(R.string.l10n_history_cleared))
             }.show()
     }
 
     private fun confirmClearBrowserData() {
-        MaterialAlertDialogBuilder(this).setTitle("清理浏览数据？")
-            .setMessage("将删除 Cookie、HTTP 缓存和网页本地存储，但不会删除历史记录。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("清理") { _, _ ->
+        MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_clear_browsing_data))
+            .setMessage(L10n.text(R.string.l10n_this_deletes_cookies_http_cache_and_local_web_storag))
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null)
+            .setPositiveButton(L10n.text(R.string.l10n_clear_341)) { _, _ ->
                 CookieManager.getInstance().removeAllCookies(null)
                 CookieManager.getInstance().flush()
                 WebStorage.getInstance().deleteAllData()
                 WebView(this).apply { clearCache(true); destroy() }
-                message("浏览数据已清理")
+                message(L10n.text(R.string.l10n_browsing_data_cleared))
             }.show()
     }
 
     private fun save(key: String, value: Boolean) = preferences.edit().putBoolean(key, value).apply()
     private fun message(value: String) = Snackbar.make(binding.root, value, Snackbar.LENGTH_SHORT).show()
 
-    /** 手动保存今天的壁纸（横屏 UHD；开启竖屏时同时保存竖屏）。已存在时弹窗询问替换。 */
+    /** Manually save today's landscape UHD wallpaper and optional portrait image. Ask before replacing an existing file. */
     private fun saveTodayWallpaper() {
-        // API ≤ 28 写公共图片目录需要运行时权限；API ≥ 29 走 MediaStore 无需权限。
+        // API 28 and below requires storage permission to write public pictures; API 29+ uses MediaStore without permission.
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P
             && ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
             != PackageManager.PERMISSION_GRANTED) {
@@ -226,7 +254,7 @@ class SettingsActivity : BaseActivity() {
         repo.ensureTodayUhd({ day ->
             saveDayWithDedup(repo, day, Orientation.LANDSCAPE)
             if (includePortrait) saveDayWithDedup(repo, day, Orientation.PORTRAIT)
-        }, { message("保存失败，请检查网络") })
+        }, { message(L10n.text(R.string.l10n_save_failed_check_the_network)) })
     }
 
     private fun saveDayWithDedup(repo: BingWallpaperRepository, day: BingWallpaperDay, orientation: Orientation) {
@@ -237,19 +265,19 @@ class SettingsActivity : BaseActivity() {
 
     private fun showReplaceDialog(repo: BingWallpaperRepository, day: BingWallpaperDay, orientation: Orientation) {
         MaterialAlertDialogBuilder(this)
-            .setTitle("图片已保存过")
-            .setMessage("该壁纸（${day.startDate}）已经保存到 Pictures/Toolbox，是否替换为新版本？")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("替换") { _, _ ->
+            .setTitle(L10n.text(R.string.l10n_image_already_saved))
+            .setMessage(L10n.text(R.string.l10n_this_wallpaper_is_already_in_pictures_toolbox_replac, day.startDate))
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null)
+            .setPositiveButton(L10n.text(R.string.l10n_replace)) { _, _ ->
                 repo.saveDayForce(day, orientation) { result -> message(result.toLabel()) }
             }
             .show()
     }
 
     private fun SaveResult.toLabel(): String = when (this) {
-        SaveResult.SAVED -> "已保存到 Pictures/Toolbox"
-        SaveResult.ALREADY_SAVED -> "已保存过"
-        SaveResult.FAILED -> "保存失败"
+        SaveResult.SAVED -> L10n.text(R.string.l10n_saved_to_pictures_toolbox)
+        SaveResult.ALREADY_SAVED -> L10n.text(R.string.l10n_already_saved)
+        SaveResult.FAILED -> L10n.text(R.string.l10n_save_failed)
     }
 
     private data class SearchEngine(val name: String, val homeUrl: String, val searchUrl: String)

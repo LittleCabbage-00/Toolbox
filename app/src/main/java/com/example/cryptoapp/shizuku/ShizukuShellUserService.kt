@@ -10,8 +10,8 @@ import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 /**
- * 由 Shizuku 启动的 UserService。该类运行在 shell（ADB Shizuku）或 root（Sui）身份下，
- * 不持有 Activity/应用 Context，也不调用依赖普通应用进程的 Android API。
+ * UserService started by Shizuku, running as shell (ADB Shizuku) or root (Sui),
+ * without holding Activity/application context or using Android APIs that require a regular app process.
  */
 class ShizukuShellUserService : IShizukuShellService.Stub {
     constructor() : super()
@@ -52,7 +52,7 @@ class ShizukuShellUserService : IShizukuShellService.Stub {
     }
 
     private companion object {
-        /** InputStream.readAllBytes() 需要 API 33；手动读取可兼容本项目最低 API 26。 */
+        /** InputStream.readAllBytes() needs API 33; manual reading supports the project's minSdk 26. */
         private fun readText(input: InputStream): String {
             val output = ByteArrayOutputStream()
             val buffer = ByteArray(8192)

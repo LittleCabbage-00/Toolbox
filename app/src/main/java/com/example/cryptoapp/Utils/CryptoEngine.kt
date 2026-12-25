@@ -1,5 +1,8 @@
 package com.example.cryptoapp.Utils
 
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.bouncycastle.jce.spec.ECNamedCurveGenParameterSpec
 import java.nio.charset.StandardCharsets
@@ -18,20 +21,22 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * 无状态文本密码学入口。密文自带算法、盐和 IV，可经剪贴板或二维码传递，
- * 不依赖应用内部的隐藏状态；密钥和密码也不会由该类持久化。
+ * Stateless text cryptography entry point. Ciphertext includes algorithm, salt and IV and can be shared via clipboard or QR.
+ * No hidden app state is needed; keys and passwords are not persisted by this class.
  */
 object CryptoEngine {
     private const val PREFIX = "TBX1"
     private val random = SecureRandom()
 
-    enum class Algorithm(val title: String, val needsSecret: Boolean, val canDecrypt: Boolean) {
-        AES_GCM("AES-256-GCM", true, true),
-        RSA_OAEP("RSA-2048 OAEP", true, true),
-        SM2("SM2", true, true),
-        SM3("SM3 摘要", false, false),
-        SM4_GCM("SM4-GCM", true, true),
-        SHA256("SHA-256 摘要", false, false)
+    enum class Algorithm(private val titleProvider: () -> String, val needsSecret: Boolean, val canDecrypt: Boolean) {
+        AES_GCM({ "AES-256-GCM" }, true, true),
+        RSA_OAEP({ "RSA-2048 OAEP" }, true, true),
+        SM2({ "SM2" }, true, true),
+        SM3({ L10n.textOr(R.string.l10n_sm3_hash, "SM3 hash") }, false, false),
+        SM4_GCM({ "SM4-GCM" }, true, true),
+        SHA256({ L10n.textOr(R.string.l10n_sha_256_hash, "SHA-256 hash") }, false, false);
+
+        val title: String get() = titleProvider()
     }
 
     data class KeyPairText(val publicKey: String, val privateKey: String)
@@ -61,7 +66,7 @@ object CryptoEngine {
             "RSA/ECB/OAEPWithSHA-256AndMGF1Padding", "RSA", algorithm, input, secret
         )
         Algorithm.SM2 -> asymmetricDecrypt("SM2", "EC", algorithm, input, secret, "BC")
-        Algorithm.SM3, Algorithm.SHA256 -> error("摘要算法不可逆，不能解密")
+        Algorithm.SM3, Algorithm.SHA256 -> error(L10n.textOr(R.string.l10n_hash_algorithms_are_irreversible_and_cannot_be_decry, "Hash algorithms are irreversible and cannot be decrypted"))
     }
 
     fun generateKeyPair(algorithm: Algorithm): KeyPairText {
@@ -70,7 +75,7 @@ object CryptoEngine {
             Algorithm.SM2 -> KeyPairGenerator.getInstance("EC", "BC").apply {
                 initialize(ECNamedCurveGenParameterSpec("sm2p256v1"), random)
             }
-            else -> error("${algorithm.title} 不使用非对称密钥对")
+            else -> error(L10n.textOr(R.string.l10n_does_not_use_asymmetric_key_pairs, "%1\$s does not use asymmetric key pairs", algorithm.title))
         }
         val pair = generator.generateKeyPair()
         return KeyPairText(
@@ -86,7 +91,7 @@ object CryptoEngine {
         input: String,
         password: String
     ): String {
-        require(password.isNotBlank()) { "请输入密码" }
+        require(password.isNotBlank()) { L10n.textOr(R.string.l10n_enter_a_password, "Enter a password") }
         val salt = randomBytes(16)
         val iv = randomBytes(12)
         val key = deriveKey(password, salt, keySize, keyAlgorithm)
@@ -103,10 +108,10 @@ object CryptoEngine {
         input: String,
         password: String
     ): String {
-        require(password.isNotBlank()) { "请输入密码" }
+        require(password.isNotBlank()) { L10n.textOr(R.string.l10n_enter_a_password, "Enter a password") }
         val parts = input.trim().split('|')
         require(parts.size == 5 && parts[0] == PREFIX && parts[1] == algorithm.name) {
-            "密文格式或所选算法不匹配"
+            L10n.textOr(R.string.l10n_ciphertext_format_or_selected_algorithm_does_not_mat, "Ciphertext format or selected algorithm does not match")
         }
         val key = deriveKey(password, b64Decode(parts[2]), keySize, keyAlgorithm)
         val cipher = cipher("$keyAlgorithm/GCM/NoPadding", symmetricProvider(keyAlgorithm))
@@ -122,7 +127,7 @@ object CryptoEngine {
         publicKeyPem: String,
         provider: String? = null
     ): String {
-        require(publicKeyPem.isNotBlank()) { "请粘贴公钥" }
+        require(publicKeyPem.isNotBlank()) { L10n.textOr(R.string.l10n_paste_the_public_key, "Paste the public key") }
         val factory = keyFactory(keyAlgorithm, provider)
         val key = factory.generatePublic(X509EncodedKeySpec(fromPem(publicKeyPem)))
         val cipher = cipher(transformation, provider)
@@ -139,10 +144,10 @@ object CryptoEngine {
         privateKeyPem: String,
         provider: String? = null
     ): String {
-        require(privateKeyPem.isNotBlank()) { "请粘贴私钥" }
+        require(privateKeyPem.isNotBlank()) { L10n.textOr(R.string.l10n_paste_the_private_key, "Paste the private key") }
         val parts = input.trim().split('|')
         require(parts.size == 3 && parts[0] == PREFIX && parts[1] == algorithm.name) {
-            "密文格式或所选算法不匹配"
+            L10n.textOr(R.string.l10n_ciphertext_format_or_selected_algorithm_does_not_mat, "Ciphertext format or selected algorithm does not match")
         }
         val factory = keyFactory(keyAlgorithm, provider)
         val key = factory.generatePrivate(PKCS8EncodedKeySpec(fromPem(privateKeyPem)))
@@ -170,7 +175,7 @@ object CryptoEngine {
     private fun keyFactory(algorithm: String, provider: String?) =
         if (provider == null) KeyFactory.getInstance(algorithm) else KeyFactory.getInstance(algorithm, provider)
 
-    /** AES 使用系统实现；Android 系统通常不含 SM4，因此由 Bouncy Castle 提供。 */
+    /** Use system AES; Android usually lacks SM4, so Bouncy Castle provides it. */
     private fun symmetricProvider(keyAlgorithm: String): String? =
         if (keyAlgorithm == "SM4") BouncyCastleProvider.PROVIDER_NAME else null
 

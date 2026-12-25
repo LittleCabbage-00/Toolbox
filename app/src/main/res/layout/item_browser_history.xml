@@ -73,7 +73,7 @@
             style="@style/Widget.Toolbox.IconButton"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:contentDescription="编辑收藏"
+            android:contentDescription="@string/l10n_edit_bookmark"
             android:text=""
             android:visibility="gone"
             app:icon="@drawable/ic_edit_24" />
@@ -83,7 +83,7 @@
             style="@style/Widget.Toolbox.IconButton"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:contentDescription="删除这条历史记录"
+            android:contentDescription="@string/l10n_delete_this_history_item"
             android:text=""
             app:icon="@drawable/ic_delete_24"
             app:iconTint="?attr/colorError" />

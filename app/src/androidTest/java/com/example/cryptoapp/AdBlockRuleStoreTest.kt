@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** 验证发布包中的默认规则可被加载，并只对广告域名返回拦截结果。 */
+/** Verify that bundled rules load and block only advertising domains. */
 @RunWith(AndroidJUnit4::class)
 class AdBlockRuleStoreTest {
     @Test fun bundledRulesBlockKnownAdDomainWithoutBlockingNormalSite() {

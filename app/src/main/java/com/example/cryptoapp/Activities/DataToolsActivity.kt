@@ -1,5 +1,8 @@
 package com.example.cryptoapp.Activities
 
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -10,7 +13,7 @@ import com.example.cryptoapp.Utils.DataToolsEngine
 import com.example.cryptoapp.databinding.ActivityDataToolsBinding
 import com.google.android.material.snackbar.Snackbar
 
-/** 编码、JSON、时间戳和随机数据等常用离线开发工具。 */
+/** Common offline developer utilities for encoding, JSON, timestamps and random data. */
 class DataToolsActivity : BaseActivity() {
     private lateinit var binding: ActivityDataToolsBinding
     private val operations = DataToolsEngine.Operation.entries
@@ -41,7 +44,7 @@ class DataToolsActivity : BaseActivity() {
     private fun updateDescription() {
         binding.descriptionText.text = buildString {
             append(operation.hint)
-            if (operation.name.startsWith("BASE64")) append("。Base64 是编码，不是加密")
+            if (operation.name.startsWith("BASE64")) append(L10n.text(R.string.l10n_base64_is_encoding_not_encryption))
         }
         val needsInput = operation != DataToolsEngine.Operation.UUID_GENERATE
         binding.sourceInput.isEnabled = needsInput
@@ -51,15 +54,15 @@ class DataToolsActivity : BaseActivity() {
     private fun process() {
         val result = runCatching { DataToolsEngine.transform(operation, binding.sourceInput.text?.toString().orEmpty()) }
         result.onSuccess { binding.resultOutput.setText(it) }
-            .onFailure { message(it.message ?: "转换失败，请检查输入格式") }
+            .onFailure { message(it.message ?: L10n.text(R.string.l10n_conversion_failed_check_the_input_format)) }
     }
 
     private fun copyResult() {
         val value = binding.resultOutput.text?.toString().orEmpty()
-        if (value.isBlank()) return message("暂无可复制结果")
+        if (value.isBlank()) return message(L10n.text(R.string.l10n_no_result_to_copy))
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-            .setPrimaryClip(ClipData.newPlainText("工具结果", value))
-        message("结果已复制")
+            .setPrimaryClip(ClipData.newPlainText(L10n.text(R.string.l10n_tool_result), value))
+        message(L10n.text(R.string.l10n_result_copied))
     }
 
     private fun message(value: String) = Snackbar.make(binding.root, value, Snackbar.LENGTH_SHORT).show()

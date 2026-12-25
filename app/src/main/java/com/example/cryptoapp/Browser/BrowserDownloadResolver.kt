@@ -6,10 +6,10 @@ import java.util.Locale
 import java.util.regex.Pattern
 
 /**
- * 将网页下载信息整理成安全的文件名和 MIME 类型。
+ * Resolve web download information into a safe filename and MIME type.
  *
- * 解析顺序为 Content-Disposition、URL 路径、默认名称；扩展名和 MIME 类型会互相补全。
- * 这个类不依赖 Android API，便于在本地单元测试中覆盖服务器响应不规范的情况。
+ * Resolution order: Content-Disposition, URL path, then default name; extension and MIME type supplement each other.
+ * No Android API dependencies, enabling local unit tests for nonstandard server responses.
  */
 class BrowserDownloadResolver private constructor() {
     companion object {

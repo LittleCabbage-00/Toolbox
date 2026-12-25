@@ -9,7 +9,7 @@
         android:id="@+id/pageImage"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:contentDescription="壁纸大图"
+        android:contentDescription="@string/l10n_full_wallpaper"
         android:scaleType="fitCenter" />
 
     <com.google.android.material.progressindicator.LinearProgressIndicator
@@ -27,7 +27,7 @@
         android:layout_gravity="bottom|end"
         android:layout_marginEnd="16dp"
         android:layout_marginBottom="16dp"
-        android:text="保存 UHD"
+        android:text="@string/l10n_save_uhd"
         android:elevation="6dp"
         app:icon="@drawable/ic_download_24"
         app:iconSize="18dp"

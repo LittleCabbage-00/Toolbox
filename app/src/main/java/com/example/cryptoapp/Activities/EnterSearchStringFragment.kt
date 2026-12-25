@@ -1,5 +1,7 @@
 package com.example.cryptoapp.Activities
 
+import com.example.cryptoapp.L10n
+
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -29,7 +31,7 @@ import com.example.cryptoapp.R
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
-/** 带共享元素感动画和可删除历史建议的搜索入口。 */
+/** Search entry with shared-element-style animation and deletable history suggestions. */
 class EnterSearchStringFragment : BaseActivity() {
     private val emphasized = PathInterpolator(0.2f, 0f, 0f, 1f)
     private val historyAdapter = SearchHistoryAdapter()
@@ -47,13 +49,13 @@ class EnterSearchStringFragment : BaseActivity() {
         historyCard = findViewById(R.id.searchHistoryCard)
         searchInput = findViewById(R.id.search_text_tv)
         scrim = findViewById(R.id.scrim)
-        // 首帧遮罩透明：共享元素过渡期间由 playEnterAnimation 淡入，避免先闪一下不透明背景。
+        // Start with a transparent scrim; playEnterAnimation fades it in during the transition to avoid an opaque flash.
         scrim.alpha = 0f
         applyImmersiveStatusBar()
         extendScrimToStatusBar()
         historyStore = BrowserHistoryStore(this)
         val historyList = findViewById<RecyclerView>(R.id.searchHistoryList)
-        // RecyclerView 不会自行排列子项；缺少 LayoutManager 时即使仓库中有记录也只会跳过绘制。
+        // RecyclerView does not arrange children itself; without a LayoutManager it skips drawing even when data exists.
         historyList.layoutManager = LinearLayoutManager(this)
         historyList.adapter = historyAdapter
         findViewById<View>(R.id.cancelSearch).setOnClickListener { closeWithAnimation() }
@@ -77,7 +79,7 @@ class EnterSearchStringFragment : BaseActivity() {
     override fun onResume() {
         super.onResume()
         refreshHistory()
-        // 窗口已 attach 后坐标才可靠；post 确保第一帧布局完成后执行，避免透明窗口下坐标错乱导致闪现。
+        // Coordinates are reliable after window attachment. Post after the first layout to avoid flashing in transparent windows.
         searchCard.post { playEnterAnimation() }
     }
 
@@ -93,10 +95,10 @@ class EnterSearchStringFragment : BaseActivity() {
     }
 
     private fun confirmClearHistory() {
-        MaterialAlertDialogBuilder(this).setTitle("删除全部历史记录？")
-            .setMessage("此操作无法撤销。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("全部删除") { _, _ ->
+        MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_delete_all_history))
+            .setMessage(L10n.text(R.string.l10n_this_action_cannot_be_undone))
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null)
+            .setPositiveButton(L10n.text(R.string.l10n_delete_all)) { _, _ ->
                 historyStore.clear()
                 refreshHistory()
             }
@@ -108,7 +110,7 @@ class EnterSearchStringFragment : BaseActivity() {
         finish()
     }
 
-    /** 透明窗口：状态栏透明由 scrim 覆盖归搜索页，图标颜色随主题（浅色→深图标，深色→浅图标）。 */
+    /** Transparent window: the search scrim covers the status bar; icon colors follow the theme. */
     private fun applyImmersiveStatusBar() {
         window.statusBarColor = Color.TRANSPARENT
         val nightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
@@ -117,7 +119,7 @@ class EnterSearchStringFragment : BaseActivity() {
             ?.setAppearanceLightStatusBars(!dark)
     }
 
-    /** 让遮罩延伸到状态栏后：透明窗口下 BaseActivity 给 root 加顶部 padding 压缩 scrim，用负 topMargin 补齐，状态栏被 scrim 覆盖。 */
+    /** Extend the scrim behind the status bar by compensating for BaseActivity's top padding with a negative topMargin. */
     private fun extendScrimToStatusBar() {
         scrim.post {
             if (isFinishing || isDestroyed) return@post
@@ -135,14 +137,14 @@ class EnterSearchStringFragment : BaseActivity() {
             val px = resources.getDimensionPixelSize(resourceId)
             if (px > 0) return px
         }
-        // 回退：读取 insets。
+        // Fallback: read insets.
         val insets = ViewCompat.getRootWindowInsets(window.decorView)
             ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())
         return if (insets == null) (24 * resources.displayMetrics.density).toInt() else insets.top
     }
 
     private fun playEnterAnimation() {
-        // 输入框从屏幕下方固定距离滑入，背景遮罩淡入。不依赖任何窗口坐标，避免透明窗口下坐标错乱。
+        // Slide the input up a fixed distance and fade in the scrim; avoid relying on transparent-window coordinates.
         val slideIn = resources.displayMetrics.heightPixels / 4f
         searchCard.translationY = slideIn
         scrim.alpha = 0f

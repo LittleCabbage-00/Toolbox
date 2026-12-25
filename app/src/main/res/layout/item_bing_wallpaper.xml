@@ -27,7 +27,7 @@
                 android:id="@+id/preview"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:contentDescription="壁纸预览"
+                android:contentDescription="@string/l10n_wallpaper_preview"
                 android:scaleType="centerCrop" />
 
             <ImageView
@@ -36,7 +36,7 @@
                 android:layout_height="48dp"
                 android:layout_gravity="center"
                 android:alpha="0.5"
-                android:contentDescription="加载中"
+                android:contentDescription="@string/l10n_loading"
                 android:src="@drawable/ic_photo_library_24"
                 app:tint="?attr/colorOnSurfaceVariant" />
         </FrameLayout>

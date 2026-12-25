@@ -1,52 +1,52 @@
 # Toolbox v3.1.0
 
-自 3.0.0 以来的 5 个应用与发版提交：修复 Bing 每日壁纸首次加载和竖屏比例问题，增加网页广告拦截、收藏夹分组排序、明确的 User-Agent 切换，并完成 3.1.0 版本与 Material 自适应图标收尾。
+Five application and release commits since 3.0.0: fixes to initial Bing daily wallpaper loading and portrait aspect ratios, web ad blocking, grouped and sortable bookmarks, explicit User-Agent switching, and final preparation of version 3.1.0 with an adaptive Material icon.
 
-## 主要变更
+## Major changes
 
-### Bing 壁纸首次加载修复（[5772dbf](https://github.com/LittleCabbage-00/Toolbox/commit/5772dbf)）
+### Fix initial Bing wallpaper loading ([5772dbf](https://github.com/LittleCabbage-00/Toolbox/commit/5772dbf))
 
-- 修复首次启动时网络尚未就绪导致主页每日壁纸加载失败的问题。
-- 增加缓存壁纸首帧展示和有限次数重试，避免首次进入长期停留在空白占位。
+- Fixed daily wallpaper loading on the home screen when the network is not yet ready at first launch.
+- Show cached wallpaper on the first frame and retry a limited number of times to avoid leaving a blank placeholder indefinitely.
 
-### Bing 壁纸竖屏显示与缓存重建（[5446069](https://github.com/LittleCabbage-00/Toolbox/commit/5446069)、[ec4f0d1](https://github.com/LittleCabbage-00/Toolbox/commit/ec4f0d1)）
+### Bing wallpaper portrait display and cache rebuilding ([5446069](https://github.com/LittleCabbage-00/Toolbox/commit/5446069), [ec4f0d1](https://github.com/LittleCabbage-00/Toolbox/commit/ec4f0d1))
 
-- 修复竖屏设备使用横向缓存或旧比例缓存时主页图片显示不全的问题。
-- `ensurePortrait` 不再因旧缓存提前短路；检测到比例不匹配时会重新生成竖屏版本。
-- 缓存存在时优先快速展示缩略首帧，再在后台升级为适配屏幕的清晰图片，减少闪白和跳变。
+- Fixed incomplete home-screen images on portrait devices when using landscape caches or caches with an outdated aspect ratio.
+- `ensurePortrait` no longer returns early because an old cache exists; it regenerates portrait wallpaper if the aspect ratio does not match.
+- Display a cached thumbnail immediately, then load a sharp image fitted to the screen in the background to reduce white flashes and abrupt transitions.
 
-## 浏览器
+## Browser
 
-### 广告拦截、收藏夹与 User-Agent 改进（[b6fc5c1](https://github.com/LittleCabbage-00/Toolbox/commit/b6fc5c1)）
+### Ad blocking, bookmarks and User-Agent improvements ([b6fc5c1](https://github.com/LittleCabbage-00/Toolbox/commit/b6fc5c1))
 
-- 内置 EasyList 与 EasyList China 规则快照；浏览器菜单可快速开关，设置页支持手动更新规则。
-- 广告拦截只处理子资源，不拦截主文档，避免首次导航时 CSS、脚本或页面主体异常。
-- 收藏夹支持文件夹、标题和地址编辑、顶部书签栏、横向滚动；根目录或文件夹内可长按书签上下拖动排序，松手后自动保存且不改变所属文件夹。
-- User-Agent 提供明确的移动端、桌面端与自定义模式。桌面端使用完整 Windows Chrome 标识，移动端使用 Android Chrome 标识；切换后刷新现有标签。
-- 优化浏览器底栏、菜单图标、历史/收藏页面层级、深色模式与横竖屏状态保留。
-- API 调试工具根据 Raw 或表单输入自动选择请求体，去除重复发送入口。
+- Bundled snapshots of EasyList and EasyList China. Toggle ad blocking in the browser menu or manually update rules in Settings.
+- Ad blocking processes only subresources, not the main document, avoiding CSS, script or page-content failures during initial navigation.
+- Bookmarks support folders, editing titles and URLs, a horizontally scrolling bookmark bar, and touch-and-hold drag sorting within the root or a folder. Order is saved on release without moving bookmarks between folders.
+- Explicit mobile, desktop and custom User-Agent modes. Desktop uses a full Windows Chrome identifier; mobile uses Android Chrome. Switching reloads existing tabs.
+- Improved the browser bottom bar, menu icons, history and bookmark screens, dark mode and state retention across orientation changes.
+- The API debugging tool automatically chooses its request body based on raw or form input and removes redundant send controls.
 
-## 界面与行为调整
+## Interface and behavior adjustments
 
-### 3.1.0 发布收尾（[d6557cc](https://github.com/LittleCabbage-00/Toolbox/commit/d6557cc)）
+### Final preparation of 3.1.0 ([d6557cc](https://github.com/LittleCabbage-00/Toolbox/commit/d6557cc))
 
-- 版本更新为 `3.1.0 (3010000)`，`compileSdk` / `targetSdk` 保持 37。
-- 应用图标改为自适应 Material 图标，适配圆形和圆角方形启动器遮罩。
-- Bing 每日壁纸不再自动写入相册；用户可在“软件设置 → 壁纸保存”中手动保存当天壁纸。
-- README 同步当前浏览器、下载、收藏夹、广告拦截和权限说明。
+- Updated the version to `3.1.0 (3010000)`; `compileSdk` and `targetSdk` remain 37.
+- Replaced the icon with an adaptive Material icon compatible with round and rounded-square launcher masks.
+- Bing daily wallpaper is no longer automatically saved to the gallery. Save today's wallpaper manually under Settings → Wallpaper saving.
+- Updated README to document current browser, download, bookmark, ad-blocking and permission behavior.
 
-## 提交记录
+## Commit history
 
 ```text
-5772dbf fix: 首次启动 Bing 壁纸加载失败
-5446069 fix: Bing 壁纸首次加载与竖屏比例显示
-ec4f0d1 fix: ensurePortrait 短路导致旧比例缓存未重建
+5772dbf fix: initial Bing wallpaper loading failure
+5446069 fix: initial Bing wallpaper loading and portrait aspect ratio
+ec4f0d1 fix: ensurePortrait early return prevented rebuilding outdated caches
 b6fc5c1 release: prepare version 3.1.0
 d6557cc release: finalize Toolbox 3.1.0
 ```
 
-## 已知说明
+## Known limitations
 
-- DRM、登录态、Cookie、防盗链或 `blob:` 地址保护的网页媒体，可能无法下载或转换。
-- Android 11 及以上对 `Android/data` 与 `Android/obb` 的访问由 DocumentsUI 和 ROM 策略决定，应用不能绕过平台限制。
-- SM3、SHA-256 为不可逆摘要；Base64 是编码而不是加密。
+- Web media protected by DRM, login state, cookies, anti-hotlinking or `blob:` URLs may not be downloadable or convertible.
+- Access to `Android/data` and `Android/obb` on Android 11 and later is determined by DocumentsUI and ROM policy; the app cannot bypass platform restrictions.
+- SM3 and SHA-256 are irreversible hashes; Base64 is encoding, not encryption.

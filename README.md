@@ -34,6 +34,13 @@ A local Android toolbox built with Material Design, dark-mode support, and edge-
 
 ## Usage
 
+### App language
+
+Open **Settings → App language** to select English, Simplified Chinese (简体中文), or Follow system. The English resources are the default fallback. The selection is retained on restart and also integrates with Android's per-app language controls on Android 13 and later.
+
+The app's interface, help, dialogs, diagnostics, accessibility descriptions and download messages are localized. Web pages, media titles, shell output, user-entered data and other third-party content remain in the language supplied by their source. Language changes do not change the configured search engine, homepage, bookmarks or download files.
+
+
 ### Text and file encryption/decryption
 
 AES and SM4 use a password. For RSA and SM2, generate a key pair in the page: paste the public key for encryption and the private key for decryption. Asymmetric file encryption uses a hybrid scheme (RSA/SM2 wraps a randomly generated session key, while AES/SM4-GCM encrypts the file contents) to avoid the file-size limitations of direct asymmetric encryption. Ciphertext contains a random salt, IV, algorithm identifier, and authentication tag. Incorrect passwords or keys, and tampered files, fail authentication.

@@ -38,7 +38,7 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 
-/** 真机回归：OkHttp 本机代理提供媒体，FFmpeg 必须能完整读取并重新封装。 */
+/** Device regression test: FFmpeg must fully read and remux media served through the local OkHttp proxy. */
 @RunWith(AndroidJUnit4.class)
 public class LocalMediaProxyTest {
     @Test public void forwardsCapturedWebViewHeadersToMediaCdn() throws Exception {
@@ -81,7 +81,7 @@ public class LocalMediaProxyTest {
             String remote = "http://127.0.0.1:" + upstream.getLocalPort() + "/playlist.m3u8";
             try (Response response = new OkHttpClient().newCall(
                     new Request.Builder().url(proxy.urlFor(remote)).build()).execute()) {
-                assertTrue("媒体 CDN 没有收到 WebView 播放请求头", response.isSuccessful());
+                assertTrue("Media CDN did not receive WebView playback headers", response.isSuccessful());
             }
             assertEquals("https://player.example", origin.get());
             assertEquals("cross-site", fetchSite.get());
@@ -127,7 +127,7 @@ public class LocalMediaProxyTest {
             String remote = "http://127.0.0.1:" + upstream.getLocalPort() + "/playlist.m3u8";
             try (Response response = new OkHttpClient().newCall(
                     new Request.Builder().url(proxy.urlFor(remote)).build()).execute()) {
-                assertTrue("CDN 没有收到 WebView 实际请求携带的 Referer", response.isSuccessful());
+                assertTrue("CDN did not receive the Referer used by WebView", response.isSuccessful());
             }
             assertEquals("https://player.example/embed", referer.get());
         } finally {
@@ -171,13 +171,13 @@ public class LocalMediaProxyTest {
 
         try (LocalMediaProxy proxy = new LocalMediaProxy(new OkHttpClient(), "Toolbox-Test", "", "")) {
             String remote = "http://127.0.0.1:" + upstream.getLocalPort() + "/playlist.m3u8";
-            // bytes=0- 现在会被归一化为完整请求，因此这里用真实的分段 Range 验证回退路径。
+            // bytes=0- is now normalized to a full request; use a real partial Range to test the fallback path.
             Request request = new Request.Builder()
                     .url(proxy.urlFor(remote)).header("Range", "bytes=10-").build();
             try (Response response = new OkHttpClient().newCall(request).execute()) {
-                assertTrue("带 Range 被 CDN 拒绝后应回退为完整请求重试", response.isSuccessful());
+                assertTrue("Retry without Range when the CDN rejects a Range request", response.isSuccessful());
             }
-            assertEquals("应当发起过一次带 Range 的请求", 1, rangedRequests.get());
+            assertEquals("Expected exactly one Range request", 1, rangedRequests.get());
         } finally {
             upstream.close();
             worker.shutdownNow();
@@ -205,7 +205,7 @@ public class LocalMediaProxyTest {
                         if ("Range".equalsIgnoreCase(header.substring(0, colon).trim())) ranged = true;
                     }
                     if (ranged) rangedRequests.incrementAndGet();
-                    // 模拟对 Range 一律拒绝的 CDN：带 Range 返回 471，不带 Range 返回完整内容。
+                    // Simulate a CDN that rejects all Range requests with 471 but returns the full content without Range.
                     String status = ranged ? "471 No Range" : "200 OK";
                     socket.getOutputStream().write(("HTTP/1.1 " + status
                             + "\r\nContent-Type: application/octet-stream\r\nContent-Length: "
@@ -222,11 +222,11 @@ public class LocalMediaProxyTest {
             Request request = new Request.Builder()
                     .url(proxy.urlFor(remote)).header("Range", "bytes=0-").build();
             try (Response response = new OkHttpClient().newCall(request).execute()) {
-                assertTrue("bytes=0- 等价于完整请求，不应被 471 拒绝", response.isSuccessful());
-                assertArrayEquals("应原样返回完整内容", payload,
+                assertTrue("bytes=0- is a full request and should not receive 471", response.isSuccessful());
+                assertArrayEquals("Expected the full unmodified content", payload,
                         response.body() == null ? null : response.body().bytes());
             }
-            assertEquals("bytes=0- 不应把 Range 透传给上游", 0, rangedRequests.get());
+            assertEquals("bytes=0- must not forward Range to the upstream", 0, rangedRequests.get());
         } finally {
             upstream.close();
             worker.shutdownNow();
@@ -289,7 +289,7 @@ public class LocalMediaProxyTest {
                 if (ignored.body() != null) ignored.body().bytes();
             }
             Thread.sleep(300);
-            assertEquals("直播清单刷新后不应重复请求已消费的旧分片", 1, segmentRequests.get());
+            assertEquals("Do not request consumed segments again after a live playlist refresh", 1, segmentRequests.get());
         } finally {
             upstream.close();
             serverWorkers.shutdownNow();
@@ -348,15 +348,15 @@ public class LocalMediaProxyTest {
                 assertTrue(response.isSuccessful());
                 assertTrue(response.body() != null && response.body().string().contains("segment.ts"));
             }
-            assertTrue("预取窗口没有形成并发连接", simultaneousSegments.await(3, TimeUnit.SECONDS));
-            assertTrue("HLS 分片没有形成四路以上并发", maxActiveSegments.get() >= 4);
+            assertTrue("Prefetch window did not create concurrent connections", simultaneousSegments.await(3, TimeUnit.SECONDS));
+            assertTrue("Fewer than four HLS segments were requested concurrently", maxActiveSegments.get() >= 4);
         } finally {
             upstream.close();
             serverWorkers.shutdownNow();
         }
     }
 
-    /** 可通过 instrumentation 的 mediaUrl 参数对真实站点做短时诊断；常规回归没有参数时自动跳过。 */
+    /** Pass the mediaUrl instrumentation argument for a short live-site diagnostic; ordinary regression runs skip it if absent. */
     @Test public void ffmpegReadsOptionalRemoteHls() throws Exception {
         String remote = InstrumentationRegistry.getArguments().getString("mediaUrl");
         assumeNotNull(remote);
@@ -417,7 +417,7 @@ public class LocalMediaProxyTest {
                 String rewritten = response.body().string();
                 assertTrue(rewritten.contains("/playlist.m3u8"));
                 assertTrue(rewritten.contains("/segment.ts"));
-                assertFalse("首次短清单不能被误判为完整视频", rewritten.contains("#EXT-X-ENDLIST"));
+                assertFalse("The initial short playlist must not be mistaken for a complete video", rewritten.contains("#EXT-X-ENDLIST"));
             }
         } finally {
             upstream.close();
@@ -527,7 +527,7 @@ public class LocalMediaProxyTest {
             FFmpegSession session = FFmpegKit.execute(command);
             assertTrue(session.getOutput(), ReturnCode.isSuccess(session.getReturnCode()));
             assertTrue(output.isFile() && output.length() > 0);
-            assertTrue("FFmpeg 没有刷新增长中的 m3u8", playlistRequests.get() >= 2);
+            assertTrue("FFmpeg did not refresh the growing m3u8 playlist", playlistRequests.get() >= 2);
         } finally {
             //noinspection ResultOfMethodCallIgnored
             segment.delete();

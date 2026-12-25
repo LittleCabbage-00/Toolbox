@@ -1,11 +1,22 @@
 package com.example.cryptoapp.Browser
 
-/** 浏览器和主页共享的配置键，避免不同页面各自拼写字符串造成配置失效。 */
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
+/** Share browser and Home configuration keys to prevent inconsistent preference names between screens. */
 object BrowserPreferences {
     const val CONFIG = "config"
     const val HOME_URL = "home_url"
     const val SEARCH_METHOD = "search_method"
     const val METHOD_NAME = "method_name"
+    fun searchEngineName(index: Int): String = when (index) {
+        1 -> L10n.text(R.string.l10n_sogou)
+        2 -> L10n.text(R.string.l10n_baidu)
+        3 -> L10n.text(R.string.l10n_google)
+        4 -> "Yandex"
+        else -> L10n.text(R.string.l10n_bing)
+    }
+
     const val METHOD_INDEX = "method_num"
     const val BING_WALLPAPER = "bing_pic_check"
     const val SAVE_HISTORY = "save_browser_history"

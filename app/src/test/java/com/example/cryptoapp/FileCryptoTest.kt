@@ -30,7 +30,7 @@ class FileCryptoTest {
         val output = File.createTempFile("toolbox-output-", ".bin")
         try {
             assertTrue(FileCrypto(encryptSecret, algorithm).encrypt(input, encrypted))
-            // 解密算法从版本化文件头读取，页面当前选择不会影响已有密文识别。
+            // Read the decryption algorithm from the versioned file header; the current UI selection must not affect existing ciphertext recognition.
             assertTrue(FileCrypto(decryptSecret, FileCrypto.Algorithm.AES_GCM).decrypt(encrypted, output))
             assertArrayEquals(source, output.readBytes())
         } finally {
