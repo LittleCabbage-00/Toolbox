@@ -28,7 +28,7 @@ internal class BoundedPrefetchCache<K, V>(private val capacity: Int) {
                     if (error is Error) throw error
                 } finally {
                     synchronized(this) {
-                        if (entry.discarded && entries[key] === entry) entries.remove(key)
+                        if ((entry.discarded || entry.future.isCompletedExceptionally) && entries[key] === entry) entries.remove(key)
                     }
                 }
             }
@@ -44,8 +44,9 @@ internal class BoundedPrefetchCache<K, V>(private val capacity: Int) {
     fun get(key: K): CompletableFuture<V>? = entries[key]?.takeUnless { it.discarded }?.future
 
     @Synchronized
-    fun discard(key: K) {
+    fun discard(key: K, expected: CompletableFuture<V>? = null) {
         val entry = entries[key] ?: return
+        if (expected != null && entry.future !== expected) return
         if (entry.future.isDone) entries.remove(key)
         else entry.discarded = true // Wait for the running worker before releasing its slot.
     }

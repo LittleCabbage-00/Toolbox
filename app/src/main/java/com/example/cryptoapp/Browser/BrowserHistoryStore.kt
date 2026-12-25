@@ -7,7 +7,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Browser history record; the timestamp doubles as a stable ID for individual deletion. */
+/** Browser history record; a unique timestamp-based ID supports individual deletion. */
 data class BrowserHistoryEntry(
     val id: Long,
     val title: String,
@@ -27,37 +27,34 @@ class BrowserHistoryStore(context: Context) {
     private val preferences = context.applicationContext
         .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
-    @Synchronized
-    fun getAll(): List<BrowserHistoryEntry> = parse(preferences.getString(KEY_HISTORY, "[]"))
+    fun getAll(): List<BrowserHistoryEntry> = synchronized(STORE_LOCK) { parse(preferences.getString(KEY_HISTORY, "[]")) }
 
-    @Synchronized
-    fun search(keyword: String): List<BrowserHistoryEntry> {
+    fun search(keyword: String): List<BrowserHistoryEntry> = synchronized(STORE_LOCK) {
         val query = keyword.trim()
-        if (query.isEmpty()) return getAll()
-        return getAll().filter {
+        if (query.isEmpty()) return@synchronized getAll()
+        getAll().filter {
             it.title.contains(query, ignoreCase = true) || it.url.contains(query, ignoreCase = true)
         }
     }
 
-    @Synchronized
-    fun add(title: String?, url: String?) {
-        if (!settings.getBoolean(BrowserPreferences.SAVE_HISTORY, true)) return
+    fun add(title: String?, url: String?): Unit = synchronized(STORE_LOCK) {
+        if (!settings.getBoolean(BrowserPreferences.SAVE_HISTORY, true)) return@synchronized
         val safeUrl = url?.trim().orEmpty()
-        if (safeUrl.isEmpty() || safeUrl.startsWith("about:")) return
+        if (safeUrl.isEmpty() || safeUrl.startsWith("about:")) return@synchronized
         val now = System.currentTimeMillis()
-        val entry = BrowserHistoryEntry(now, title?.takeIf { it.isNotBlank() } ?: safeUrl, safeUrl, now)
+        val current = getAll()
+        val id = BrowserRecordIds.next(now, current.map { it.id })
+        val entry = BrowserHistoryEntry(id, title?.takeIf { it.isNotBlank() } ?: safeUrl, safeUrl, now)
         val updated = buildList {
             add(entry)
-            addAll(getAll().filterNot { it.url == safeUrl }.take(MAX_HISTORY - 1))
+            addAll(current.filterNot { it.url == safeUrl }.take(MAX_HISTORY - 1))
         }
         save(updated)
     }
 
-    @Synchronized
-    fun delete(id: Long) = save(getAll().filterNot { it.id == id })
+    fun delete(id: Long): Unit = synchronized(STORE_LOCK) { save(getAll().filterNot { it.id == id }) }
 
-    @Synchronized
-    fun clear() = preferences.edit().remove(KEY_HISTORY).apply()
+    fun clear(): Unit = synchronized(STORE_LOCK) { preferences.edit().remove(KEY_HISTORY).apply() }
 
     private fun save(entries: List<BrowserHistoryEntry>) {
         val array = JSONArray()
@@ -91,6 +88,7 @@ class BrowserHistoryStore(context: Context) {
     }.getOrDefault(emptyList())
 
     companion object {
+        private val STORE_LOCK = Any()
         private const val PREFERENCES_NAME = "browser_state"
         private const val KEY_HISTORY = "history"
         private const val MAX_HISTORY = 300

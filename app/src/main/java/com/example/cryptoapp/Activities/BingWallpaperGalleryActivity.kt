@@ -48,6 +48,7 @@ class BingWallpaperGalleryActivity : BaseActivity() {
 
     override fun onDestroy() {
         repo.setPrefetchListener(null)
+        binding.galleryList.adapter = null
         super.onDestroy()
     }
 
@@ -107,20 +108,35 @@ class BingWallpaperGalleryActivity : BaseActivity() {
 
         override fun onBindViewHolder(holder: Holder, position: Int) = holder.bind(getItem(position))
 
+        override fun onViewRecycled(holder: Holder) {
+            holder.invalidate()
+            super.onViewRecycled(holder)
+        }
+
         inner class Holder(private val binding: ItemBingWallpaperBinding) :
             RecyclerView.ViewHolder(binding.root) {
 
+            private var bindGeneration = 0L
+
+            fun invalidate() {
+                bindGeneration++
+                binding.preview.setImageDrawable(null)
+            }
+
             fun bind(day: BingWallpaperDay) = with(binding) {
+                val generation = ++bindGeneration
+                preview.setImageDrawable(null)
+                placeholder.visibility = View.VISIBLE
                 dateText.text = formatDate(day.startDate)
                 copyrightText.text = day.copyright
 
                 val file = day.landscapeUhdFile(BingWallpaperRepository.get(itemView.context).cacheDir)
                 if (file.exists()) {
-                    placeholder.visibility = View.GONE
                     BingWallpaperRepository.get(itemView.context)
                         .decodePreviewAsync(day, file, 480) { bitmap ->
                             val pos = bindingAdapterPosition
-                            if (pos != RecyclerView.NO_POSITION && pos == absoluteAdapterPosition && bitmap != null) {
+                            if (generation == bindGeneration && pos != RecyclerView.NO_POSITION && bitmap != null) {
+                                placeholder.visibility = View.GONE
                                 preview.setImageBitmap(bitmap)
                             }
                         }

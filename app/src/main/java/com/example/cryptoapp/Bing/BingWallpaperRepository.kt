@@ -67,7 +67,8 @@ class BingWallpaperRepository private constructor(context: Context) {
 
     @Volatile private var inMemoryDays: List<BingWallpaperDay>? = null
     @Volatile private var prefetchListener: ((String) -> Unit)? = null
-    private val fetchInFlight = AtomicBoolean(false)
+    private val fetchLock = Any()
+    private val waitingForDays = ArrayList<(List<BingWallpaperDay>) -> Unit>()
     private val prefetchRunning = AtomicBoolean(false)
     private val downloadGuard = ConcurrentHashMap.newKeySet<String>()
     private data class PreviewKey(val path: String, val modified: Long, val length: Long, val maxDim: Int)
@@ -105,15 +106,20 @@ class BingWallpaperRepository private constructor(context: Context) {
 
     /** Single-flight metadata fetch for 14 days; callback on main thread. Return existing memory results immediately. */
     fun fetchDays(onReady: (List<BingWallpaperDay>) -> Unit) {
-        inMemoryDays?.let { mainHandler.post { onReady(it) }; return }
-        if (!fetchInFlight.compareAndSet(false, true)) return
+        val start = synchronized(fetchLock) {
+            inMemoryDays?.let { days -> mainHandler.post { onReady(days) }; return }
+            waitingForDays.add(onReady)
+            waitingForDays.size == 1
+        }
+        if (!start) return
         prefetchExecutor.execute {
-            val days = try { fetchDaysBlocking() } catch (e: Exception) { null }
-            fetchInFlight.set(false)
-            if (days != null) {
-                inMemoryDays = days
-                mainHandler.post { onReady(days) }
+            // Background prefetch may have populated the cache while this request was queued.
+            val days = inMemoryDays ?: runCatching { fetchDaysBlocking() }.getOrNull()
+            val callbacks = synchronized(fetchLock) {
+                if (days != null) inMemoryDays = days
+                waitingForDays.toList().also { waitingForDays.clear() }
             }
+            callbacks.forEach { callback -> mainHandler.post { callback(days.orEmpty()) } }
         }
     }
 

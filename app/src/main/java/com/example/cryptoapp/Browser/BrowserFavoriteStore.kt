@@ -26,27 +26,28 @@ class BrowserFavoriteStore(context: Context) {
     private val preferences = context.applicationContext
         .getSharedPreferences("browser_state", Context.MODE_PRIVATE)
 
-    @Synchronized fun getAll(): List<BrowserFavorite> = parseFavorites(preferences.getString(KEY, "[]"))
-    @Synchronized fun getFolders(): List<BrowserFavoriteFolder> = parseFolders(preferences.getString(FOLDERS_KEY, "[]"))
-    @Synchronized fun search(keyword: String): List<BrowserFavorite> {
+    fun getAll(): List<BrowserFavorite> = synchronized(STORE_LOCK) { parseFavorites(preferences.getString(KEY, "[]")) }
+    fun getFolders(): List<BrowserFavoriteFolder> = synchronized(STORE_LOCK) { parseFolders(preferences.getString(FOLDERS_KEY, "[]")) }
+    fun search(keyword: String): List<BrowserFavorite> = synchronized(STORE_LOCK) {
         val query = keyword.trim()
-        return if (query.isEmpty()) getAll() else getAll().filter {
+        if (query.isEmpty()) getAll() else getAll().filter {
             it.title.contains(query, true) || it.url.contains(query, true)
         }
     }
 
-    @Synchronized fun add(title: String?, url: String?, folderId: Long? = null): Boolean {
+    fun add(title: String?, url: String?, folderId: Long? = null): Boolean = synchronized(STORE_LOCK) {
         val safeUrl = url?.trim().orEmpty()
-        if (safeUrl.isEmpty() || safeUrl.startsWith("about:")) return false
-        val existed = getAll().firstOrNull { it.url == safeUrl }
+        if (safeUrl.isEmpty() || safeUrl.startsWith("about:")) return@synchronized false
+        val current = getAll()
+        val existed = current.firstOrNull { it.url == safeUrl }
         val now = System.currentTimeMillis()
-        val item = BrowserFavorite(existed?.id ?: now, title?.trim().takeUnless { it.isNullOrEmpty() } ?: safeUrl,
+        val item = BrowserFavorite(existed?.id ?: BrowserRecordIds.next(now, current.map { it.id }), title?.trim().takeUnless { it.isNullOrEmpty() } ?: safeUrl,
             safeUrl, existed?.createdAt ?: now, folderId ?: existed?.folderId, existed?.icon)
-        saveFavorites(listOf(item) + getAll().filterNot { it.url == safeUrl })
-        return existed == null
+        saveFavorites(listOf(item) + current.filterNot { it.url == safeUrl })
+        existed == null
     }
 
-    @Synchronized fun update(id: Long, title: String, url: String, folderId: Long?) {
+    fun update(id: Long, title: String, url: String, folderId: Long?): Unit = synchronized(STORE_LOCK) {
         val safeUrl = url.trim()
         require(safeUrl.isNotEmpty()) { L10n.text(R.string.l10n_url_cannot_be_empty) }
         saveFavorites(getAll().map { old -> if (old.id == id) old.copy(
@@ -54,39 +55,47 @@ class BrowserFavoriteStore(context: Context) {
         ) else old })
     }
 
-    @Synchronized fun addFolder(name: String): BrowserFavoriteFolder? {
+    fun addFolder(name: String): BrowserFavoriteFolder? = synchronized(STORE_LOCK) {
         val safeName = name.trim()
-        if (safeName.isEmpty() || getFolders().any { it.name.equals(safeName, true) }) return null
-        val folder = BrowserFavoriteFolder(System.currentTimeMillis(), safeName, System.currentTimeMillis())
-        saveFolders(listOf(folder) + getFolders())
-        return folder
+        val current = getFolders()
+        if (safeName.isEmpty() || current.any { it.name.equals(safeName, true) }) return@synchronized null
+        val now = System.currentTimeMillis()
+        val folder = BrowserFavoriteFolder(BrowserRecordIds.next(now, current.map { it.id }), safeName, now)
+        saveFolders(listOf(folder) + current)
+        folder
     }
 
-    @Synchronized fun deleteFolder(id: Long) {
+    fun deleteFolder(id: Long): Unit = synchronized(STORE_LOCK) {
         saveFolders(getFolders().filterNot { it.id == id })
         saveFavorites(getAll().map { if (it.folderId == id) it.copy(folderId = null) else it })
     }
-    @Synchronized fun delete(id: Long) = saveFavorites(getAll().filterNot { it.id == id })
-    @Synchronized fun clear() = preferences.edit().remove(KEY).apply()
+    fun delete(id: Long): Unit = synchronized(STORE_LOCK) { saveFavorites(getAll().filterNot { it.id == id }) }
+    fun clear(): Unit = synchronized(STORE_LOCK) { preferences.edit().remove(KEY).apply() }
 
     /** Reorder only the supplied bookmark IDs relative to each other, preserving other folders and positions. */
-    @Synchronized fun reorder(ids: List<Long>) {
-        if (ids.size < 2) return
+    fun reorder(ids: List<Long>): Unit = synchronized(STORE_LOCK) {
         val current = getAll()
-        val ordered = ids.mapNotNull { id -> current.firstOrNull { it.id == id } }.toMutableList()
-        if (ordered.size != ids.distinct().size) return
-        saveFavorites(current.map { item -> if (item.id in ids) ordered.removeAt(0) else item })
+        val reordered = BrowserRecordIds.reorder(current, ids) { it.id } ?: return@synchronized
+        saveFavorites(reordered)
     }
 
     /** Update the bookmark after WebChromeClient receives its favicon; compress only a small PNG. */
-    @Synchronized fun updateIcon(url: String?, bitmap: Bitmap?) {
+    fun updateIcon(url: String?, bitmap: Bitmap?): Unit = synchronized(STORE_LOCK) {
         val target = url?.trim().orEmpty()
-        if (target.isEmpty() || bitmap == null || getAll().none { it.url == target }) return
+        if (target.isEmpty() || bitmap == null) return@synchronized
+        val current = getAll()
+        if (current.none { it.url == target }) return@synchronized
         val stream = ByteArrayOutputStream()
         val scaled = if (bitmap.width > 64 || bitmap.height > 64) Bitmap.createScaledBitmap(bitmap, 64, 64, true) else bitmap
-        scaled.compress(Bitmap.CompressFormat.PNG, 90, stream)
-        val encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-        saveFavorites(getAll().map { if (it.url == target) it.copy(icon = encoded) else it })
+        try {
+            if (!scaled.compress(Bitmap.CompressFormat.PNG, 90, stream)) return@synchronized
+            val encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+            if (current.any { it.url == target && it.icon != encoded }) {
+                saveFavorites(current.map { if (it.url == target) it.copy(icon = encoded) else it })
+            }
+        } finally {
+            if (scaled !== bitmap) scaled.recycle()
+        }
     }
 
     private fun saveFavorites(items: List<BrowserFavorite>) = preferences.edit().putString(KEY, JSONArray().apply {
@@ -117,5 +126,9 @@ class BrowserFavoriteStore(context: Context) {
         }
     }.getOrDefault(emptyList())
 
-    companion object { private const val KEY = "favorites"; private const val FOLDERS_KEY = "favorite_folders" }
+    companion object {
+        private val STORE_LOCK = Any()
+        private const val KEY = "favorites"
+        private const val FOLDERS_KEY = "favorite_folders"
+    }
 }

@@ -394,7 +394,7 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
             Thread.currentThread().interrupt()
             null
         } catch (ignored: Exception) {
-            prefetched.discard(remoteUrl)
+            prefetched.discard(remoteUrl, future)
             null
         }
     }

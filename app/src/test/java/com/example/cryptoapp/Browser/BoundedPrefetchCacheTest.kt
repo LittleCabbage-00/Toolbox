@@ -33,6 +33,21 @@ class BoundedPrefetchCacheTest {
         cache.close()
     }
 
+    @Test fun failedPrefetchReleasesCapacityAndStaleWaiterCannotDiscardReplacement() {
+        val cache = BoundedPrefetchCache<String, String>(1)
+        assertTrue(cache.offer("a", executor) { throw java.io.IOException("failed") })
+        val old = cache.get("a")!!
+        pending.removeFirst().run()
+        assertTrue(old.isCompletedExceptionally)
+        assertNull(cache.get("a"))
+        assertTrue(cache.offer("a", executor) { "new" })
+        cache.discard("a", old)
+        assertNotNull(cache.get("a"))
+        pending.removeFirst().run()
+        assertEquals("new", cache.get("a")!!.get())
+        cache.close()
+    }
+
     @Test fun rejectionDoesNotLeakCapacityAndCloseCancelsWaiters() {
         val cache = BoundedPrefetchCache<String, String>(1)
         assertFalse(cache.offer("a", Executor { throw RejectedExecutionException() }) { "a" })
