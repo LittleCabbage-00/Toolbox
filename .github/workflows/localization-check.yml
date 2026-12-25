@@ -2,7 +2,7 @@ name: Android localization validation
 
 on:
   push:
-    branches: [dev, audit/security-performance]
+    branches: [dev, audit/security-performance, dev1]
     paths:
       - 'app/**'
       - 'scripts/check_localization.py'
@@ -39,11 +39,24 @@ jobs:
           (set +o pipefail; yes 2>/dev/null | "$SDKMANAGER" --licenses >/dev/null)
           "$SDKMANAGER" --channel=3 --install "platforms;android-37.0" "build-tools;37.0.0"
       - name: Build debug APK and instrumentation tests; run JVM tests
-        run: bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --no-daemon
+        shell: bash
+        run: |
+          args=()
+          if [[ "$GITHUB_REF" == "refs/heads/dev1" ]]; then
+            args+=("-PtoolboxVersionSuffix=-dev1")
+          fi
+          bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --no-daemon "${args[@]}"
       - name: Upload audit APK
         if: github.ref == 'refs/heads/audit/security-performance'
         uses: actions/upload-artifact@v4
         with:
           name: Toolbox-audit-arm64-debug
+          path: app/build/outputs/apk/debug/*arm64*.apk
+          if-no-files-found: error
+      - name: Upload dev1 APK
+        if: github.ref == 'refs/heads/dev1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Toolbox-3.1.1-dev1-arm64-debug
           path: app/build/outputs/apk/debug/*arm64*.apk
           if-no-files-found: error
