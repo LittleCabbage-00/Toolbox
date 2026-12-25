@@ -19,11 +19,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.util.Locale
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.CompletionException
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.regex.Matcher
 import java.util.regex.Pattern
@@ -68,10 +64,13 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
     private val tokens = ConcurrentHashMap<String, String>()
     private val urls = ConcurrentHashMap<String, String>()
     @Volatile private var credentialRoot: HttpUrl? = null
-    private val prefetchWorkers: ExecutorService = Executors.newFixedThreadPool(PREFETCH_AHEAD)
+    private val prefetchWorkers = ThreadPoolExecutor(PREFETCH_AHEAD, PREFETCH_AHEAD,
+        0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue<Runnable>(PREFETCH_AHEAD))
+    private val prefetchLock = Any()
     private val calls: MutableSet<Call> = ConcurrentHashMap.newKeySet()
-    private val prefetched = ConcurrentHashMap<String, CompletableFuture<PrefetchedResponse>>()
+    private val prefetched = BoundedPrefetchCache<String, PrefetchedResponse>(PREFETCH_AHEAD)
     private val segmentPositions = ConcurrentHashMap<String, SegmentPosition>()
+    private val playlistSegments = LinkedHashMap<String, List<String>>(16, 0.75f, true)
     private val playlistStates = ConcurrentHashMap<String, PlaylistState>()
     /** Do not prefetch segments already delivered to FFmpeg again when a live playlist refreshes. */
     private val consumedSegments: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -235,11 +234,19 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
     private fun relay(response: Response, output: OutputStream, head: Boolean, playlistStateKey: String) {
         val body = response.body
         var contentType = response.header("Content-Type") ?: "application/octet-stream"
-        val playlist = isPlaylist(response.request.url, contentType)
+        val playlist = response.isSuccessful && isPlaylist(response.request.url, contentType)
         var rewritten: ByteArray? = null
         if (!head && playlist && body != null) {
-            val source = body.string()
-            rewritten = rewritePlaylist(source, response.request.url, playlistStateKey)
+            val source = ByteArrayOutputStream()
+            try {
+                body.byteStream().use { input ->
+                    com.example.cryptoapp.Utils.BoundedIo.copy(input, source, MAX_PLAYLIST_BYTES.toLong())
+                }
+            } catch (error: IOException) {
+                writeSimple(output, 502, "Invalid or oversized playlist")
+                return
+            }
+            rewritten = rewritePlaylist(source.toString("UTF-8"), response.request.url, playlistStateKey)
                 .toByteArray(StandardCharsets.UTF_8)
             contentType = "application/vnd.apple.mpegurl"
         }
@@ -310,7 +317,7 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
             && shouldCloseStablePlaylist(playlistStateKey, mediaSegments)) {
             result.append("#EXT-X-ENDLIST\n")
         }
-        if (mediaSegments.isNotEmpty()) registerSegments(mediaSegments)
+        registerSegments(playlistStateKey, mediaSegments)
         return result.toString()
     }
 
@@ -327,19 +334,45 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
         return parsed?.encodedPath ?: value
     }
 
-    /** Record media segment order and start only one bounded lookahead window. */
-    private fun registerSegments(segments: List<String>) {
-        // Avoid List.copyOf, fully available only on Android 10 and later, to support minSdk 26.
-        val immutable = java.util.Collections.unmodifiableList(ArrayList(segments))
-        for (index in immutable.indices) {
-            segmentPositions[immutable[index]] = SegmentPosition(immutable, index)
+    /** Keep the current snapshot per playlist instead of retaining each superseded live playlist. */
+    private fun registerSegments(playlistKey: String, segments: List<String>) {
+        synchronized(prefetchLock) {
+            if (closed) return
+            val immutable = java.util.Collections.unmodifiableList(ArrayList(segments))
+            val retired = ArrayList<List<String>>()
+            playlistSegments.put(playlistKey, immutable)?.let(retired::add)
+            // A session may encounter many rotating signed playlist URLs or variants. Bound the
+            // number of tracked snapshots; evicted segments can still be requested via their proxy tokens.
+            while (playlistSegments.size > MAX_TRACKED_PLAYLISTS) {
+                val iterator = playlistSegments.entries.iterator()
+                retired.add(iterator.next().value)
+                iterator.remove()
+            }
+            retired.forEach { previous ->
+                previous.forEach { url ->
+                    val position = segmentPositions[url]
+                    if (position != null && position.segments === previous) segmentPositions.remove(url, position)
+                }
+            }
+            for (index in immutable.indices) {
+                segmentPositions[immutable[index]] = SegmentPosition(immutable, index)
+            }
+            // Keep consumed markers only for current playlist URLs; expired signatures must not retain old snapshots.
+            consumedSegments.retainAll(segmentPositions.keys)
+            retired.forEach { previous ->
+                previous.forEach { url ->
+                    if (!segmentPositions.containsKey(url)) prefetched.discard(url)
+                }
+            }
+            scheduleWindow(immutable, 0)
         }
-        scheduleWindow(immutable, 0)
     }
 
     private fun scheduleAfter(remoteUrl: String) {
-        val position = segmentPositions[remoteUrl]
-        if (position != null) scheduleWindow(position.segments, position.index + 1)
+        synchronized(prefetchLock) {
+            val position = segmentPositions[remoteUrl]
+            if (position != null) scheduleWindow(position.segments, position.index + 1)
+        }
     }
 
     private fun scheduleWindow(segments: List<String>, start: Int) {
@@ -348,34 +381,30 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
             if (closed) break
             val url = segments[index]
             if (consumedSegments.contains(url)) continue
-            prefetched.computeIfAbsent(url) {
-                CompletableFuture.supplyAsync({
-                    try {
-                        fetchForPrefetch(url)
-                    } catch (error: IOException) {
-                        throw CompletionException(error)
-                    }
-                }, prefetchWorkers)
-            }
+            // All playlists share one cache budget. If it is full, ordinary streaming takes over.
+            prefetched.offer(url, prefetchWorkers) { fetchForPrefetch(url) }
         }
     }
 
     private fun awaitPrefetch(remoteUrl: String): PrefetchedResponse? {
-        val future = prefetched.remove(remoteUrl) ?: return null
+        val future = prefetched.get(remoteUrl) ?: return null
         return try {
             future.get()
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            null
         } catch (ignored: Exception) {
-            // Prefetch failure does not disrupt normal download; fall back immediately to normal OkHttp streaming.
+            prefetched.discard(remoteUrl)
             null
         }
     }
 
     private fun markSegmentConsumed(remoteUrl: String) {
-        if (!segmentPositions.containsKey(remoteUrl)) return
-        consumedSegments.add(remoteUrl)
-        // When direct retrieval races prefetch, promptly cancel and release the unused cached result.
-        val duplicate = prefetched.remove(remoteUrl)
-        if (duplicate != null && !duplicate.isDone) duplicate.cancel(true)
+        synchronized(prefetchLock) {
+            if (segmentPositions.containsKey(remoteUrl)) consumedSegments.add(remoteUrl)
+            // Do not release an in-flight cache slot before its worker exits.
+            prefetched.discard(remoteUrl)
+        }
     }
 
     private fun fetchForPrefetch(remoteUrl: String): PrefetchedResponse {
@@ -405,6 +434,8 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
                         bytes.write(buffer, 0, count)
                     }
                 }
+                if (closed || (declaredLength >= 0 && bytes.size().toLong() != declaredLength))
+                    throw IOException("Incomplete HLS prefetch")
                 return PrefetchedResponse(response.code, response.message,
                     response.header("Content-Type") ?: "application/octet-stream",
                     response.header("Accept-Ranges"), response.header("Content-Range"), bytes.toByteArray())
@@ -591,10 +622,13 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
         sockets.clear()
         tokens.clear()
         urls.clear()
-        prefetched.clear()
-        segmentPositions.clear()
-        playlistStates.clear()
-        consumedSegments.clear()
+        synchronized(prefetchLock) {
+            prefetched.close()
+            segmentPositions.clear()
+            playlistSegments.clear()
+            playlistStates.clear()
+            consumedSegments.clear()
+        }
         try {
             server.close()
         } catch (ignored: IOException) { }
@@ -614,7 +648,9 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
         private const val PREFETCH_AHEAD = 8
         /** Match the OkHttp media dispatcher to prevent abnormal pages exhausting app threads with concurrent connections. */
         private const val MAX_PROXY_CONNECTIONS = 16
-        private const val MAX_PREFETCH_SEGMENT_BYTES = 16 * 1024 * 1024
+        private const val MAX_PREFETCH_SEGMENT_BYTES = 4 * 1024 * 1024
+        private const val MAX_PLAYLIST_BYTES = 4 * 1024 * 1024
+        private const val MAX_TRACKED_PLAYLISTS = 16
         /** For pseudo-live VOD, treat a snapshot as complete only after its final segment has been stable for at least 30 seconds. */
         private const val PLAYLIST_STABLE_NANOS = 30_000_000_000L
     }

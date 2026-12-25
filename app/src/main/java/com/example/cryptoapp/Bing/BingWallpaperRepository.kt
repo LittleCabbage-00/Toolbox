@@ -11,6 +11,7 @@ import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.util.LruCache
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -69,8 +70,14 @@ class BingWallpaperRepository private constructor(context: Context) {
     private val fetchInFlight = AtomicBoolean(false)
     private val prefetchRunning = AtomicBoolean(false)
     private val downloadGuard = ConcurrentHashMap.newKeySet<String>()
-    private val previewCache = object : LinkedHashMap<String, Bitmap>(24, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>): Boolean = size > 12
+    private data class PreviewKey(val path: String, val modified: Long, val length: Long, val maxDim: Int)
+    // LruCache serializes access from both decode workers. Bound the retained pixels by bytes,
+    // not by count (one screen-sized bitmap can be much larger than a gallery thumbnail).
+    private val previewCache = object : LruCache<PreviewKey, Bitmap>(
+        minOf(24 * 1024L, Runtime.getRuntime().maxMemory() / 16 / 1024).coerceAtLeast(1024).toInt()
+    ) {
+        override fun sizeOf(key: PreviewKey, value: Bitmap): Int =
+            ((value.allocationByteCount.toLong() + 1023) / 1024).toInt()
     }
 
     companion object {
@@ -187,11 +194,11 @@ class BingWallpaperRepository private constructor(context: Context) {
     /** Sampled decode on a worker, callback on main; optionally provide an LRU cache key. */
     fun decodePreviewAsync(day: BingWallpaperDay, file: File, maxDim: Int, onReady: (Bitmap?) -> Unit) {
         decodeExecutor.execute {
-            val key = file.name
-            val cached = previewCache[key]
+            val key = PreviewKey(file.absolutePath, file.lastModified(), file.length(), maxDim)
+            val cached = previewCache.get(key)
             if (cached != null) { mainHandler.post { onReady(cached) }; return@execute }
             val bitmap = decodeSampled(file, maxDim)
-            if (bitmap != null) previewCache[key] = bitmap
+            if (bitmap != null) previewCache.put(key, bitmap)
             mainHandler.post { onReady(bitmap) }
         }
     }

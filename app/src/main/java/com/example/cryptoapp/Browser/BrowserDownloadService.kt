@@ -247,26 +247,13 @@ class BrowserDownloadService : Service() {
                                 failTask(target, describeFfmpegFailure(detail))
                             }
                         } else {
+                            // Keep the control lock available during the potentially multi-GB file copy.
                             try {
-                                if (output.length() <= 0) throw IOException("Empty conversion")
-                                createDestination(target)
-                                FileInputStream(output).use { input ->
-                                    openOutput(target, false).use { saved ->
-                                        val buffer = ByteArray(64 * 1024)
-                                        while (true) {
-                                            val count = input.read(buffer)
-                                            if (count == -1) break
-                                            saved.write(buffer, 0, count)
-                                        }
-                                    }
-                                }
-                                target.downloaded = output.length()
-                                target.total = output.length()
-                                completeTask(target)
-                            } catch (error: Exception) {
-                                failTask(target, L10n.text(R.string.l10n_unable_to_save_converted_file))
-                            } finally {
+                                activeSession = null
+                                transferExecutor.execute { saveConvertedMedia(target, attempt, output) }
+                            } catch (error: RejectedExecutionException) {
                                 output.delete()
+                                if (isActive(target, attempt)) failTask(target, L10n.text(R.string.l10n_unable_to_save_converted_file))
                             }
                         }
                     }
@@ -274,7 +261,7 @@ class BrowserDownloadService : Service() {
                 { _ -> },
                 { statistics ->
                     synchronized(lock) {
-                    if (isActive(target, attempt)) {
+                    if (isActive(target, attempt) && activeSession != null) {
                         val seconds = maxOf(0L, (statistics.time / 1000.0).toLong())
                         updateNotification(
                             buildNotification(L10n.text(R.string.l10n_processed) + seconds + L10n.text(R.string.l10n_seconds) + displayName(target), 0, true, false))
@@ -294,6 +281,37 @@ class BrowserDownloadService : Service() {
             // Native library loading or command initialization errors must not crash the browser process.
             closeActiveProxy()
             failTask(target, L10n.text(R.string.l10n_ffmpeg_initialization_failed))
+        }
+    }
+
+    private fun saveConvertedMedia(target: DownloadTask, attempt: Long, source: File) {
+        try {
+            val output = synchronized(lock) {
+                if (!isActive(target, attempt)) return
+                val total = source.length()
+                if (total <= 0) throw IOException("Empty conversion")
+                target.total = total
+                target.downloaded = 0
+                if (target.contentUri == null && target.partialFile == null) createDestination(target)
+                openOutput(target, false)
+            }
+            output.use { saved ->
+                FileInputStream(source).use { input ->
+                    if (!copyTransfer(target, attempt, input, saved)) return
+                }
+            }
+            synchronized(lock) {
+                if (isActive(target, attempt)) {
+                    if (target.downloaded != target.total) throw IOException("Incomplete conversion copy")
+                    completeTask(target)
+                }
+            }
+        } catch (error: Exception) {
+            synchronized(lock) {
+                if (isActive(target, attempt)) failTask(target, L10n.text(R.string.l10n_unable_to_save_converted_file))
+            }
+        } finally {
+            source.delete()
         }
     }
 

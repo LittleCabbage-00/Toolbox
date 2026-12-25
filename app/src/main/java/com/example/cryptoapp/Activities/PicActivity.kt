@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.example.cryptoapp.Base.BaseActivity
 import com.example.cryptoapp.FileCrypto
 import com.example.cryptoapp.Utils.CryptoEngine
+import com.example.cryptoapp.Utils.BoundedIo
 import com.example.cryptoapp.Utils.FileUtil
 import com.example.cryptoapp.databinding.ActivityPicBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -81,19 +82,33 @@ class PicActivity : BaseActivity() {
         val uri = sourceUri ?: return message(L10n.text(R.string.l10n_select_an_encrypted_image_first))
         val secret = binding.passwordEditText.text?.toString().orEmpty()
         if (secret.isBlank()) return message(if (algorithm.asymmetric) L10n.text(R.string.l10n_paste_the_private_decryption_key) else L10n.text(R.string.l10n_password_cannot_be_empty))
+        val selectedAlgorithm = algorithm
         binding.decryptPicButton.isEnabled = false
         worker.execute {
             val bitmap = runCatching {
                 val encrypted = File.createTempFile("toolbox-picture-", ".tbx", cacheDir)
                 val decrypted = File.createTempFile("toolbox-picture-dec-", ".img", cacheDir)
                 try {
-                    contentResolver.openInputStream(uri)!!.use { input -> encrypted.outputStream().use(input::copyTo) }
-                    require(encrypted.length() <= MAX_IMAGE_BYTES) { L10n.text(R.string.l10n_file_exceeds_32_mb) }
-                    require(FileCrypto(secret, algorithm).decrypt(encrypted, decrypted)) { L10n.text(R.string.l10n_incorrect_password_private_key_or_file_format) }
-                    BitmapFactory.decodeFile(decrypted.absolutePath) ?: error(L10n.text(R.string.l10n_decrypted_data_is_not_a_valid_image))
+                    try {
+                        contentResolver.openInputStream(uri)!!.use { input ->
+                            encrypted.outputStream().use { output -> BoundedIo.copy(input, output, MAX_IMAGE_BYTES) }
+                        }
+                    } catch (_: BoundedIo.LimitExceeded) {
+                        error(L10n.text(R.string.l10n_file_exceeds_32_mb))
+                    }
+                    require(FileCrypto(secret, selectedAlgorithm).decrypt(encrypted, decrypted)) { L10n.text(R.string.l10n_incorrect_password_private_key_or_file_format) }
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(decrypted.absolutePath, bounds)
+                    require(bounds.outWidth > 0 && bounds.outHeight > 0) {
+                        L10n.text(R.string.l10n_decrypted_data_is_not_a_valid_image)
+                    }
+                    val sample = BoundedIo.imageSampleSize(bounds.outWidth, bounds.outHeight, 4096, 4_000_000)
+                    BitmapFactory.decodeFile(decrypted.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+                        ?: error(L10n.text(R.string.l10n_decrypted_data_is_not_a_valid_image))
                 } finally { encrypted.delete(); decrypted.delete() }
             }
             runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
                 binding.decryptPicButton.isEnabled = true
                 bitmap.onSuccess(binding.decryptImageView::setImageBitmap).onFailure { message(it.message ?: L10n.text(R.string.l10n_image_decryption_failed)) }
             }
