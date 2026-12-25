@@ -35,9 +35,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Call
-import java.util.concurrent.Executors
-import java.util.concurrent.RejectedExecutionException
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
