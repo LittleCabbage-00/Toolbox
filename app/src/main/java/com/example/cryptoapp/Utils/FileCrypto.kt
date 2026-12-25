@@ -11,6 +11,11 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.InterruptedIOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.KeyFactory
 import java.security.SecureRandom
 import java.security.Security
@@ -18,8 +23,6 @@ import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import javax.crypto.Cipher
-import javax.crypto.CipherInputStream
-import javax.crypto.CipherOutputStream
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
@@ -51,11 +54,33 @@ class FileCrypto(
     fun decrypt(inputPath: String, outputPath: String) = decrypt(File(inputPath), File(outputPath))
 
     fun encrypt(inputFile: File, outputFile: File): Boolean =
-        FileInputStream(inputFile).use { input -> FileOutputStream(outputFile).use { output -> encrypt(input, output) } }
+        transformFile(inputFile, outputFile, ::encrypt)
 
     fun decrypt(inputFile: File, outputFile: File): Boolean =
-        FileInputStream(inputFile).use { input -> FileOutputStream(outputFile).use { output -> decrypt(input, output) } }
+        transformFile(inputFile, outputFile, ::decrypt)
 
+    private fun transformFile(input: File, output: File,
+                              transform: (FileInputStream, FileOutputStream) -> Boolean): Boolean = runCatching {
+        val destination = output.canonicalFile
+        require(input.canonicalFile != destination)
+        require(!destination.exists() || !Files.isSameFile(input.toPath(), destination.toPath()))
+        val staged = Files.createTempFile(destination.parentFile!!.toPath(), ".toolbox-", ".tmp").toFile()
+        try {
+            val success = FileInputStream(input).use { from ->
+                FileOutputStream(staged).use { to -> transform(from, to) }
+            }
+            if (!success || Thread.currentThread().isInterrupted) false
+            else {
+                Files.move(staged.toPath(), destination.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                true
+            }
+        } finally {
+            staged.delete()
+        }
+    }.getOrDefault(false)
+
+    /** Stream callers must stage output privately until this method returns true. */
     fun encrypt(input: FileInputStream, output: FileOutputStream): Boolean = runCatching {
         require(secret.isNotBlank()) { if (algorithm.asymmetric) L10n.textOr(R.string.l10n_paste_the_public_key, "Paste the public key") else L10n.textOr(R.string.l10n_password_cannot_be_empty, "Password cannot be empty") }
         ensureBc()
@@ -85,7 +110,7 @@ class FileCrypto(
             flush()
         }
         val cipher = contentCipher(algorithm, Cipher.ENCRYPT_MODE, contentKey, iv)
-        CipherOutputStream(output, cipher).use { encrypted -> input.copyTo(encrypted, BUFFER_SIZE) }
+        transformStream(input, output, cipher)
     }.isSuccess
 
     fun decrypt(input: FileInputStream, output: FileOutputStream): Boolean = runCatching {
@@ -127,7 +152,7 @@ class FileCrypto(
             )
         }
         val cipher = contentCipher(storedAlgorithm, Cipher.DECRYPT_MODE, contentKey, iv)
-        CipherInputStream(input, cipher).use { decrypted -> decrypted.copyTo(output, BUFFER_SIZE) }
+        transformStream(input, output, cipher)
     }
 
     private fun decryptV1(input: BufferedInputStream, output: FileOutputStream) {
@@ -136,7 +161,7 @@ class FileCrypto(
         require(input.read(salt) == salt.size && input.read(iv) == iv.size) { L10n.textOr(R.string.l10n_incomplete_file_header, "Incomplete file header") }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, deriveKey(secret, salt, 32, "AES"), GCMParameterSpec(128, iv))
-        CipherInputStream(input, cipher).use { decrypted -> decrypted.copyTo(output, BUFFER_SIZE) }
+        transformStream(input, output, cipher)
     }
 
     private fun contentCipher(type: Algorithm, mode: Int, key: SecretKeySpec, iv: ByteArray): Cipher {
@@ -174,7 +199,20 @@ class FileCrypto(
         val legacyKey = SecretKeySpec(MessageDigestUtils.md5(secret), "AES")
         val cipher = Cipher.getInstance("AES/ECB/PKCS5Padding")
         cipher.init(Cipher.DECRYPT_MODE, legacyKey)
-        CipherInputStream(input, cipher).use { decrypted -> decrypted.copyTo(output, BUFFER_SIZE) }
+        transformStream(input, output, cipher)
+    }
+
+    private fun transformStream(input: InputStream, output: OutputStream, cipher: Cipher) {
+        val buffer = ByteArray(BUFFER_SIZE)
+        while (true) {
+            if (Thread.currentThread().isInterrupted) throw InterruptedIOException()
+            val count = input.read(buffer)
+            if (count < 0) break
+            cipher.update(buffer, 0, count)?.let(output::write)
+        }
+        // Explicit finalization propagates AEAD tag and padding failures to the caller.
+        output.write(cipher.doFinal())
+        output.flush()
     }
 
     private fun fromPem(value: String): ByteArray {

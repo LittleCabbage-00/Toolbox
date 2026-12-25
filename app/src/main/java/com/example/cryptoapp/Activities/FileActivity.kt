@@ -19,6 +19,8 @@ import com.example.cryptoapp.databinding.ActivityFileBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputLayout
+import java.io.File
+import android.os.ParcelFileDescriptor
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
@@ -112,21 +114,30 @@ class FileActivity : BaseActivity() {
         val secret = binding.secretInput.text?.toString().orEmpty()
         if (input == null || output == null) return message(L10n.text(R.string.l10n_select_a_source_and_destination_file_first))
         if (secret.isBlank()) return message(if (algorithm.asymmetric) L10n.text(R.string.l10n_paste_the_appropriate_public_or_private_key) else L10n.text(R.string.l10n_password_cannot_be_empty))
+        if (input == output) return message(L10n.text(R.string.l10n_task_failed_check_the_password_key_and_file_format))
+        val selectedAlgorithm = algorithm
         setBusy(true)
         worker.execute {
             val success = runCatching {
-                contentResolver.openFileDescriptor(input, "r")?.use { inputFd ->
-                    contentResolver.openFileDescriptor(output, "w")?.use { outputFd ->
-                        FileInputStream(inputFd.fileDescriptor).use { from ->
-                            FileOutputStream(outputFd.fileDescriptor).use { to ->
-                                val crypto = FileCrypto(secret, algorithm)
-                                if (encrypt) crypto.encrypt(from, to) else crypto.decrypt(from, to)
-                            }
+                val staged = File.createTempFile("toolbox-crypto-", ".tmp", cacheDir)
+                try {
+                    val fd = contentResolver.openFileDescriptor(input, "r") ?: return@runCatching false
+                    val transformed = ParcelFileDescriptor.AutoCloseInputStream(fd).use { from ->
+                        FileOutputStream(staged).use { to ->
+                            val crypto = FileCrypto(secret, selectedAlgorithm)
+                            if (encrypt) crypto.encrypt(from, to) else crypto.decrypt(from, to)
                         }
-                    } ?: false
-                } ?: false
+                    }
+                    if (!transformed || Thread.currentThread().isInterrupted) return@runCatching false
+                    val destination = contentResolver.openOutputStream(output, "wt") ?: return@runCatching false
+                    destination.use { to -> FileInputStream(staged).use { from -> from.copyTo(to) } }
+                    true
+                } finally {
+                    staged.delete()
+                }
             }.getOrDefault(false)
             runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
                 setBusy(false)
                 message(if (success) L10n.text(R.string.l10n_task_completed) else L10n.text(R.string.l10n_task_failed_check_the_password_key_and_file_format))
             }

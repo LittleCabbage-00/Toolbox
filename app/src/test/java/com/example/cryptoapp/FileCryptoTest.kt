@@ -3,6 +3,7 @@ package com.example.cryptoapp
 import com.example.cryptoapp.Utils.CryptoEngine
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import java.io.File
 
@@ -22,6 +23,29 @@ class FileCryptoTest {
 
         val sm2 = CryptoEngine.generateKeyPair(CryptoEngine.Algorithm.SM2)
         roundTrip(FileCrypto.Algorithm.SM2, sm2.publicKey, sm2.privateKey)
+    }
+
+    @Test
+    fun invalidAuthenticationPreservesExistingDestination() {
+        val input = File.createTempFile("toolbox-input-", ".bin").apply { writeBytes(source) }
+        val encrypted = File.createTempFile("toolbox-encrypted-", ".tbx")
+        val output = File.createTempFile("toolbox-output-", ".bin").apply { writeBytes(source) }
+        try {
+            assertTrue(FileCrypto("correct").encrypt(input, encrypted))
+            assertFalse(FileCrypto("wrong").decrypt(encrypted, output))
+            assertArrayEquals(source, output.readBytes())
+            val corrupted = encrypted.readBytes()
+            corrupted[corrupted.lastIndex] = (corrupted.last().toInt() xor 1).toByte()
+            encrypted.writeBytes(corrupted)
+            assertFalse(FileCrypto("correct").decrypt(encrypted, output))
+            assertArrayEquals(source, output.readBytes())
+            assertFalse(FileCrypto("correct").encrypt(input, input))
+            assertArrayEquals(source, input.readBytes())
+        } finally {
+            input.delete()
+            encrypted.delete()
+            output.delete()
+        }
     }
 
     private fun roundTrip(algorithm: FileCrypto.Algorithm, encryptSecret: String, decryptSecret: String) {

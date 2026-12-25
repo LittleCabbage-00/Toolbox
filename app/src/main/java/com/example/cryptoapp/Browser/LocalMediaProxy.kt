@@ -1,6 +1,10 @@
 package com.example.cryptoapp.Browser
 
-import android.util.Base64
+import android.webkit.CookieManager
+import java.util.UUID
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.RejectedExecutionException
 import android.util.Log
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -58,7 +62,12 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
     private val referer: String
     private val capturedHeaders = ConcurrentHashMap<String, String>()
     private val server: ServerSocket
-    private val workers: ExecutorService = Executors.newFixedThreadPool(MAX_PROXY_CONNECTIONS)
+    private val workers = ThreadPoolExecutor(MAX_PROXY_CONNECTIONS, MAX_PROXY_CONNECTIONS,
+        0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue<Runnable>(16))
+    private val sockets: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
+    private val tokens = ConcurrentHashMap<String, String>()
+    private val urls = ConcurrentHashMap<String, String>()
+    @Volatile private var credentialRoot: HttpUrl? = null
     private val prefetchWorkers: ExecutorService = Executors.newFixedThreadPool(PREFETCH_AHEAD)
     private val calls: MutableSet<Call> = ConcurrentHashMap.newKeySet()
     private val prefetched = ConcurrentHashMap<String, CompletableFuture<PrefetchedResponse>>()
@@ -75,7 +84,7 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
         val mediaDispatcher = Dispatcher()
         mediaDispatcher.maxRequests = 16
         mediaDispatcher.maxRequestsPerHost = 12
-        this.client = client.newBuilder().dispatcher(mediaDispatcher).build()
+        this.client = client.newBuilder().dispatcher(mediaDispatcher).addNetworkInterceptor(CredentialScope.interceptor).build()
         // Prefetching is only an optimization and must not block FFmpeg. Sites may leave individual connections hanging,
         // so prefetch uses a short independent call timeout; on failure use ordinary streaming for the current segment.
         this.prefetchClient = this.client.newBuilder().callTimeout(15, TimeUnit.SECONDS).build()
@@ -87,11 +96,17 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
         workers.execute { acceptLoop() }
     }
 
-    fun urlFor(remoteUrl: String): String = urlFor(remoteUrl, null)
+    @Synchronized
+    fun urlFor(remoteUrl: String): String {
+        val parsed = requireNotNull(remoteUrl.toHttpUrlOrNull())
+        if (credentialRoot == null) credentialRoot = parsed
+        return urlFor(parsed.toString(), null)
+    }
 
     private fun urlFor(remoteUrl: String, fallbackHint: String?): String {
-        val token = Base64.encodeToString(remoteUrl.toByteArray(StandardCharsets.UTF_8),
-            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        val token = urls.computeIfAbsent(remoteUrl) {
+            UUID.randomUUID().toString().also { tokens[it] = remoteUrl }
+        }
         // FFmpeg HLS demuxer checks segment extensions. Preserve a safe type suffix in proxy paths,
         // or encoded tokens are treated as extensionless segments and rejected by allowed_segment_extensions.
         return "http://127.0.0.1:" + server.localPort + "/media/" + token +
@@ -102,7 +117,19 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
         while (!closed) {
             try {
                 val socket = server.accept()
-                workers.execute { handle(socket) }
+                socket.soTimeout = 10_000
+                sockets.add(socket)
+                if (closed) {
+                    sockets.remove(socket)
+                    socket.close()
+                    return
+                }
+                try {
+                    workers.execute { try { handle(socket) } finally { sockets.remove(socket) } }
+                } catch (rejected: RejectedExecutionException) {
+                    sockets.remove(socket)
+                    socket.close()
+                }
             } catch (error: IOException) {
                 if (!closed) close()
                 return
@@ -116,7 +143,7 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
                 BufferedInputStream(socket.inputStream).use { rawInput ->
                     BufferedOutputStream(socket.outputStream).use { output ->
                         val reader = BufferedReader(InputStreamReader(rawInput, StandardCharsets.US_ASCII))
-                        val requestLine = reader.readLine()
+                        val requestLine = readBoundedLine(reader)
                         if (requestLine == null) return
                         val requestParts = requestLine.split(" ", limit = 3)
                         if (requestParts.size < 2 || (requestParts[0] != "GET" && requestParts[0] != "HEAD")) {
@@ -125,7 +152,10 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
                         }
                         var range = ""
                         var line: String?
-                        while (reader.readLine().also { line = it } != null && line!!.isNotEmpty()) {
+                        var headerBytes = requestLine.length
+                        while (readBoundedLine(reader).also { line = it } != null && line!!.isNotEmpty()) {
+                            headerBytes += line!!.length + 2
+                            if (headerBytes > 32_768) throw IOException("Headers too large")
                             val colon = line!!.indexOf(':')
                             if (colon > 0 && "range".equals(line!!.substring(0, colon).trim(), ignoreCase = true)) {
                                 range = line!!.substring(colon + 1).trim()
@@ -183,22 +213,7 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
                                     }
                                 }
                                 if (!response.isSuccessful) {
-                                    // On failure, log the full upstream URL and actual outgoing headers to compare with the successful WebView request
-                                    // and identify header differences (UA/Cookie/Referer/Origin) behind CDN rejection.
-                                    val detail = StringBuilder("upstream ")
-                                        .append(response.code).append(" ").append(remoteUrl)
-                                    if (range.isNotEmpty()) detail.append(" range=").append(range)
-                                    detail.append(" sentHeaders=")
-                                    val sent = response.request
-                                    for (i in 0 until sent.headers.size) {
-                                        var name = sent.headers.name(i)
-                                        var value = sent.headers.value(i)
-                                        if ("cookie".equals(name, ignoreCase = true) && value.length > 120) {
-                                            value = value.substring(0, 120) + "…"
-                                        }
-                                        detail.append(name).append('=').append(value).append(';')
-                                    }
-                                    Log.w(TAG, detail.toString())
+                                    Log.w(TAG, "upstream HTTP " + response.code)
                                 }
                                 relay(response, output, head, remoteUrl)
                                 if (!head && response.isSuccessful) markSegmentConsumed(remoteUrl)
@@ -400,25 +415,26 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
     }
 
     private fun buildRequest(remoteUrl: String, head: Boolean, range: String, skipCapturedHeaders: Boolean): Request {
-        val request = Request.Builder().url(remoteUrl)
+        val destination = requireNotNull(remoteUrl.toHttpUrlOrNull())
+        val request = CredentialScope.scope(Request.Builder().url(destination), destination)
         if (head) request.head()
-        var capturedReferer: String? = null
-        if (!skipCapturedHeaders) {
+        val root = credentialRoot
+        val scoped = root != null && CredentialScope.sameOrigin(root, destination)
+        if (scoped && !skipCapturedHeaders) {
             for ((key, value) in capturedHeaders) {
-                // Use the full page URL supplied at download time as Referer, matching actual browser playback.
-                // A bare-domain Referer in captured headers can cause CDN validation failures.
-                if ("Referer".equals(key, ignoreCase = true)) {
-                    capturedReferer = value
-                    continue
-                }
-                request.header(key, value)
+                if (key.equals("Referer", true)) continue
+                val safe = if (key.equals("Origin", true)) CredentialScope.origin(value) else value
+                if (safe != null) request.header(key, safe)
             }
+            val captured = capturedHeaders.entries.firstOrNull { it.key.equals("Referer", true) }?.value
+            CredentialScope.referer(captured ?: referer, destination)?.let { request.header("Referer", it) }
         }
         if (userAgent.isNotEmpty()) request.header("User-Agent", userAgent)
-        if (cookies.isNotEmpty()) request.header("Cookie", cookies)
-        // Always set the full page Referer rather than letting a captured bare-domain value overwrite it.
-        if (!capturedReferer.isNullOrEmpty()) request.header("Referer", capturedReferer)
-        else if (referer.isNotEmpty()) request.header("Referer", referer)
+        if (scoped && cookies.isNotEmpty()) {
+            val destinationCookies = if (destination == root) cookies
+                else runCatching { CookieManager.getInstance().getCookie(destination.toString()) }.getOrNull().orEmpty()
+            if (destinationCookies.isNotEmpty()) request.header("Cookie", destinationCookies)
+        }
         if (range.isNotEmpty()) request.header("Range", range)
         return request.build()
     }
@@ -517,16 +533,19 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
             || type.lowercase(Locale.ROOT).contains("mpegurl")
 
     private fun decodePath(path: String): String? {
-        val index = path.indexOf("/media/")
-        if (index < 0) return null
-        val encoded = path.substring(index + 7).split("\\?", limit = 2)[0]
-        val suffix = encoded.indexOf('/')
-        val token = if (suffix >= 0) encoded.substring(0, suffix) else encoded
-        return try {
-            String(Base64.decode(token, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING),
-                StandardCharsets.UTF_8)
-        } catch (ignored: IllegalArgumentException) {
-            null
+        if (!path.startsWith("/media/")) return null
+        val token = path.removePrefix("/media/").substringBefore('/')
+        return tokens[token]
+    }
+
+    private fun readBoundedLine(reader: BufferedReader): String? {
+        val line = StringBuilder()
+        while (true) {
+            val ch = reader.read()
+            if (ch == -1) return if (line.isEmpty()) null else line.toString()
+            if (ch == 10) return line.toString().removeSuffix("\r")
+            if (line.length >= 8192) throw IOException("Header line too large")
+            line.append(ch.toChar())
         }
     }
 
@@ -568,6 +587,10 @@ class LocalMediaProxy @Throws(IOException::class) constructor(
         closed = true
         for (call in calls) call.cancel()
         calls.clear()
+        for (socket in sockets) runCatching { socket.close() }
+        sockets.clear()
+        tokens.clear()
+        urls.clear()
         prefetched.clear()
         segmentPositions.clear()
         playlistStates.clear()

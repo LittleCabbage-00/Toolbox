@@ -70,7 +70,7 @@ public class BrowserDownloadServiceTest {
                 .putExtra(BrowserDownloadService.EXTRA_FILE_NAME, "toolbox-http-test-" + id + ".png")
                 .putExtra(BrowserDownloadService.EXTRA_MIME, "image/png")
                 .putExtra(BrowserDownloadService.EXTRA_RESOLVED_MIME, "image/png")
-                .putExtra(BrowserDownloadService.EXTRA_REFERER, "https://blocked.example/page");
+                .putExtra(BrowserDownloadService.EXTRA_REFERER, "http://blocked.example/page");
         ContextCompat.startForegroundService(context, service);
         BrowserDownloadStore store = new BrowserDownloadStore(context);
         BrowserDownloadStore.DownloadRecord found = waitForCompleted(store, id);

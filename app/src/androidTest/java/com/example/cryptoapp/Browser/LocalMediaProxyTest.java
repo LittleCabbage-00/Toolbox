@@ -41,6 +41,17 @@ import okhttp3.Response;
 /** Device regression test: FFmpeg must fully read and remux media served through the local OkHttp proxy. */
 @RunWith(AndroidJUnit4.class)
 public class LocalMediaProxyTest {
+    @Test public void rejectsUnissuedProxyToken() throws Exception {
+        try (LocalMediaProxy proxy = new LocalMediaProxy(new OkHttpClient(), "", "", "")) {
+            String issued = proxy.urlFor("http://127.0.0.1:1/secret?token=sensitive");
+            String forged = issued.replaceFirst("/media/[^/]+/", "/media/unissued/");
+            try (Response response = new OkHttpClient().newCall(
+                    new Request.Builder().url(forged).build()).execute()) {
+                assertEquals(400, response.code());
+            }
+        }
+    }
+
     @Test public void forwardsCapturedWebViewHeadersToMediaCdn() throws Exception {
         byte[] playlist = "#EXTM3U\n#EXT-X-ENDLIST\n".getBytes(StandardCharsets.UTF_8);
         ServerSocket upstream = new ServerSocket(0, 2, InetAddress.getByName("127.0.0.1"));
@@ -110,7 +121,7 @@ public class LocalMediaProxyTest {
                         referer.set(header.substring(colon + 1).trim());
                     }
                 }
-                String status = "https://player.example/embed".equals(referer.get())
+                String status = "http://player.example/".equals(referer.get())
                         ? "200 OK" : "400 Bad Request";
                 socket.getOutputStream().write(("HTTP/1.1 " + status
                         + "\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: "
@@ -121,15 +132,15 @@ public class LocalMediaProxyTest {
             } catch (Exception ignored) { }
         });
 
-        String headers = "{\"Referer\":\"https://player.example/embed\"}";
+        String headers = "{\"Referer\":\"http://player.example/embed?token=secret\"}";
         try (LocalMediaProxy proxy = new LocalMediaProxy(new OkHttpClient(),
-                "Toolbox-Test", "", "https://page.example/watch", headers)) {
+                "Toolbox-Test", "", "http://page.example/watch", headers)) {
             String remote = "http://127.0.0.1:" + upstream.getLocalPort() + "/playlist.m3u8";
             try (Response response = new OkHttpClient().newCall(
                     new Request.Builder().url(proxy.urlFor(remote)).build()).execute()) {
                 assertTrue("CDN did not receive the Referer used by WebView", response.isSuccessful());
             }
-            assertEquals("https://player.example/embed", referer.get());
+            assertEquals("http://player.example/", referer.get());
         } finally {
             upstream.close();
             worker.shutdownNow();

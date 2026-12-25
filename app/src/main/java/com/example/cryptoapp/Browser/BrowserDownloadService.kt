@@ -31,7 +31,13 @@ import java.util.Locale
 import java.util.regex.Matcher
 import java.util.regex.Pattern
 import org.json.JSONObject
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Call
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -47,7 +53,12 @@ class BrowserDownloadService : Service() {
     private var activeCall: Call? = null
     private var activeSession: FFmpegSession? = null
     private var activeProxy: LocalMediaProxy? = null
-    private var activeImportThread: Thread? = null
+    private val transferExecutor = Executors.newSingleThreadExecutor()
+    private var generation = 0L
+
+    // All checks and mutations of task state occur under lock; each restart invalidates previous callbacks.
+    private fun isActive(target: DownloadTask, attempt: Long): Boolean =
+        task === target && generation == attempt && !target.paused && !target.cancelled && !target.finished
     private lateinit var store: BrowserDownloadStore
     /** Latest startId delivered to onStartCommand; prevents an older task from stopping a newly started task. */
     @Volatile
@@ -70,7 +81,7 @@ class BrowserDownloadService : Service() {
             startForeground(NOTIFICATION_ID,
                 buildNotification(L10n.text(R.string.l10n_preparing_download), 0, true, false))
             startNewTask(intent!!)
-        } else {
+        } else synchronized(lock) {
             val current = task
             if (current == null) {
                 stopSelfResult(startId)
@@ -113,7 +124,7 @@ class BrowserDownloadService : Service() {
                 value(intent, EXTRA_REQUEST_HEADERS),
                 intent.getStringArrayExtra(EXTRA_FALLBACK_URLS))
             val started = task!!
-            Log.i(TAG, "start id=" + started.id + " source=" + safeEndpoint(started.url))
+            Log.i(TAG, "start id=" + started.id)
             updateRecord(started, BrowserDownloadStore.STATUS_DOWNLOADING, "", "")
             startForeground(NOTIFICATION_ID, buildNotification(L10n.text(R.string.l10n_preparing_download_436), 0, false, false))
             if (started.autoConvert) startFfmpegTask(started)
@@ -125,60 +136,71 @@ class BrowserDownloadService : Service() {
     /** Add extracted WebView blob/data images to shared download records and write to Download/Toolbox. */
     private fun startLocalImport(target: DownloadTask) {
         target.paused = false
-        activeImportThread = Thread(Runnable {
-            val source = validatedWebImage(target.localSourcePath)
-            if (source == null || !source.isFile()) {
-                synchronized(lock) { if (target == task) failTask(target, L10n.text(R.string.l10n_temporary_web_image_is_no_longer_available)) }
-                return@Runnable
-            }
+        val attempt = ++generation
+        transferExecutor.execute {
             try {
-                target.total = source.length()
-                if (target.contentUri == null && target.partialFile == null) createDestination(target)
+                val source = validatedWebImage(target.localSourcePath)
+                    ?: throw IOException("Invalid source")
+                val offset = synchronized(lock) {
+                    if (!isActive(target, attempt)) return@execute
+                    target.total = source.length()
+                    if (target.contentUri == null && target.partialFile == null) createDestination(target)
+                    target.downloaded
+                }
                 FileInputStream(source).use { input ->
-                    var skipped = 0L
-                    while (skipped < target.downloaded) {
-                        val count = input.skip(target.downloaded - skipped)
-                        if (count <= 0) break
-                        skipped += count
+                    input.channel.position(offset)
+                    val output = synchronized(lock) {
+                        if (!isActive(target, attempt)) return@execute
+                        openOutput(target, offset > 0)
                     }
-                    openOutput(target, target.downloaded > 0).use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        var lastUpdate = 0L
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count == -1) break
-                            if (target.paused || target.cancelled || target != task) return@Runnable
-                            output.write(buffer, 0, count)
-                            target.downloaded += count
-                            val now = System.currentTimeMillis()
-                            if (now - lastUpdate >= 300) {
-                                lastUpdate = now
-                                updateProgress(target)
-                            }
-                        }
-                        output.flush()
-                    }
+                    output.use { if (!copyTransfer(target, attempt, input, it)) return@execute }
                 }
                 synchronized(lock) {
-                    if (!target.paused && !target.cancelled && target == task) completeTask(target)
+                    if (isActive(target, attempt)) {
+                        if (target.downloaded != target.total) throw IOException("Incomplete source")
+                        completeTask(target)
+                        source.delete()
+                    }
                 }
-                source.delete()
             } catch (error: Exception) {
                 synchronized(lock) {
-                    if (!target.paused && !target.cancelled && target == task) {
-                        failTask(target, error.localizedMessage ?: L10n.text(R.string.l10n_unable_to_save_web_image))
-                    }
+                    if (isActive(target, attempt)) failTask(target, L10n.text(R.string.l10n_unable_to_save_web_image))
                 }
-            } finally {
-                activeImportThread = null
             }
-        }, "web-image-import")
-        activeImportThread!!.start()
+        }
+    }
+
+    private fun copyTransfer(target: DownloadTask, attempt: Long, input: java.io.InputStream,
+                             output: OutputStream): Boolean {
+        val buffer = ByteArray(64 * 1024)
+        var lastUpdate = 0L
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            synchronized(lock) {
+                if (!isActive(target, attempt)) return false
+                if (target.total >= 0 && count.toLong() > target.total - target.downloaded)
+                    throw IOException("Unexpected response length")
+                output.write(buffer, 0, count)
+                target.downloaded += count
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - lastUpdate >= 500) {
+                    lastUpdate = now
+                    updateProgress(target)
+                }
+            }
+        }
+        synchronized(lock) {
+            if (!isActive(target, attempt)) return false
+            output.flush()
+        }
+        return true
     }
 
     /** FFmpeg reads detected remote media directly, including m3u8 playlists with many segments. */
     private fun startFfmpegTask(target: DownloadTask) {
         target.paused = false
+        val attempt = ++generation
         target.downloaded = 0
         target.total = -1
         if (target.conversionFile != null && target.conversionFile!!.exists()) {
@@ -196,31 +218,31 @@ class BrowserDownloadService : Service() {
         updateNotification(buildNotification(L10n.text(R.string.l10n_ffmpeg_downloading_and_converting_441) + displayName(target), 0, true, false))
         try {
             closeActiveProxy()
-            activeProxy = LocalMediaProxy(CLIENT, target.userAgent, target.cookies,
+            val proxy = LocalMediaProxy(CLIENT, target.userAgent, target.cookies,
                 target.referer, target.requestHeaders)
-            val proxyInput = activeProxy!!.urlFor(target.url)
+            activeProxy = proxy
+            val proxyInput = proxy.urlFor(target.url)
             activeSession = FFmpegKit.executeAsync(
                 mediaCommand(target, output, proxyInput),
                 { session ->
                     synchronized(lock) {
-                        closeActiveProxy()
-                        if (target.paused || target.cancelled || target != task || session != activeSession) {
+                        proxy.close()
+                        if (activeProxy === proxy) activeProxy = null
+                        if (!isActive(target, attempt)) {
                             output.delete()
                         } else if (!ReturnCode.isSuccess(session.returnCode)) {
                             val log = session.output
                             val detail = if (log.isNullOrEmpty()) L10n.text(R.string.l10n_ffmpeg_returned_no_error_details) else tail(log, 3000)
-                            // On failure, log the complete URL and forwarded headers to diagnose expired CDN signatures or altered requests.
-                            Log.e(TAG, "FFmpeg failed, returnCode=" + session.returnCode
-                                + " url=" + target.url
-                                + " referer=" + target.referer
-                                + " headers=" + (if (target.requestHeaders.isEmpty()) "(empty)" else target.requestHeaders)
-                                + "\n" + sanitizeLog(detail))
+                            Log.e(TAG, "FFmpeg failed, returnCode=" + session.returnCode)
                             if (target.fallbackUrls.isNotEmpty()) {
                                 // If a CDN rejects the source (often HLS segments), fall back to ready direct media already captured from the page.
                                 // Download directly through OkHttp with existing Referer/signature retries instead of remuxing through FFmpeg.
                                 output.delete()
                                 target.url = target.fallbackUrls[0]
-                                Log.w(TAG, "HLS failed, fallback to direct url=" + safeEndpoint(target.url))
+                                target.autoConvert = false
+                                target.downloaded = 0
+                                target.total = -1
+                                Log.w(TAG, "HLS failed; switching to direct media")
                                 updateRecord(target, BrowserDownloadStore.STATUS_DOWNLOADING, "",
                                     L10n.text(R.string.l10n_hls_download_failed_switching_to_direct_media_downlo))
                                 startRequest(target)
@@ -229,6 +251,7 @@ class BrowserDownloadService : Service() {
                             }
                         } else {
                             try {
+                                if (output.length() <= 0) throw IOException("Empty conversion")
                                 createDestination(target)
                                 FileInputStream(output).use { input ->
                                     openOutput(target, false).use { saved ->
@@ -244,7 +267,7 @@ class BrowserDownloadService : Service() {
                                 target.total = output.length()
                                 completeTask(target)
                             } catch (error: Exception) {
-                                failTask(target, error.localizedMessage ?: L10n.text(R.string.l10n_unable_to_save_converted_file))
+                                failTask(target, L10n.text(R.string.l10n_unable_to_save_converted_file))
                             } finally {
                                 output.delete()
                             }
@@ -253,7 +276,8 @@ class BrowserDownloadService : Service() {
                 },
                 { _ -> },
                 { statistics ->
-                    if (!target.paused && !target.cancelled) {
+                    synchronized(lock) {
+                    if (isActive(target, attempt)) {
                         val seconds = maxOf(0L, (statistics.time / 1000.0).toLong())
                         updateNotification(
                             buildNotification(L10n.text(R.string.l10n_processed) + seconds + L10n.text(R.string.l10n_seconds) + displayName(target), 0, true, false))
@@ -267,16 +291,18 @@ class BrowserDownloadService : Service() {
                                 L10n.text(R.string.l10n_processed_media_for) + seconds + L10n.text(R.string.l10n_seconds_decrypting_and_merging))
                         }
                     }
+                    }
                 })
         } catch (error: Throwable) {
             // Native library loading or command initialization errors must not crash the browser process.
             closeActiveProxy()
-            failTask(target, L10n.text(R.string.l10n_ffmpeg_initialization_failed) + (error.localizedMessage ?: error.javaClass.simpleName))
+            failTask(target, L10n.text(R.string.l10n_ffmpeg_initialization_failed))
         }
     }
 
     private fun mediaCommand(target: DownloadTask, output: File, inputUrl: String): String {
         val command = StringBuilder("-y ")
+        command.append("-loglevel quiet ")
         // The local OkHttp proxy handles HTTPS, cookies, Referer and Range; FFmpeg reads loopback HTTP only.
         // Some sites disguise AES keys as .ts; FFmpeg 8 then applies stricter HLS segment extension checks.
         // All playlist URIs are rewritten and constrained to LocalMediaProxy, so that check can be relaxed safely.
@@ -307,56 +333,79 @@ class BrowserDownloadService : Service() {
         return (if (query < 0) lower else lower.substring(0, query)).endsWith(".m3u8")
     }
 
-    /** Display full download errors but redact local proxy tokens to avoid indirectly leaking the original authenticated URL. */
-    private fun sanitizeLog(value: String): String =
-        value.replace(Regex("http://127\\.0\\.0\\.1:\\d+/media/[A-Za-z0-9_-]+"), L10n.text(R.string.l10n_local_media_proxy))
-
     /** Translate common CDN HTTP 4xx errors into understandable messages rather than only showing internal FFmpeg logs. */
     private fun describeFfmpegFailure(detail: String): String {
         val matcher = Pattern.compile("HTTP error (\\d{3})").matcher(detail)
         return if (matcher.find()) {
-            L10n.text(R.string.l10n_video_source_returned_http) + matcher.group(1) + L10n.text(R.string.l10n_the_url_may_have_expired_or_required_headers_may_be) + sanitizeLog(detail)
+            L10n.text(R.string.l10n_video_source_returned_http) + matcher.group(1) + L10n.text(R.string.l10n_the_url_may_have_expired_or_required_headers_may_be)
         } else {
-            L10n.text(R.string.l10n_ffmpeg_download_or_conversion_failed) + sanitizeLog(detail)
+            L10n.text(R.string.l10n_ffmpeg_download_or_conversion_failed)
         }
     }
 
     private fun startRequest(target: DownloadTask) {
-        val builder = Request.Builder().url(target.url)
-        if (target.userAgent.isNotEmpty()) builder.header("User-Agent", target.userAgent)
-        if (target.headerRetryStep < 2 && target.cookies.isNotEmpty()) builder.header("Cookie", target.cookies)
-        // If the page displays an image but direct requests return 403 or a placeholder, the CDN likely requires the page Referer.
-        if (target.headerRetryStep == 0 && target.referer.isNotEmpty()) builder.header("Referer", target.referer)
-        if (target.resolvedMime != null && target.resolvedMime!!.startsWith("image/")) {
-            builder.header("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
-        }
-        applyCapturedHeaders(builder, target)
-        if (target.downloaded > 0) builder.header("Range", "bytes=" + target.downloaded + "-")
         target.paused = false
-        activeCall = CLIENT.newCall(builder.build())
-        activeCall!!.enqueue(object : Callback {
-            override fun onFailure(call: Call, error: IOException) {
-                synchronized(lock) {
-                    if (target.paused || target.cancelled || target != task) return
-                    failTask(target, error.localizedMessage ?: L10n.text(R.string.l10n_network_connection_failed))
-                }
+        val attempt = ++generation
+        try {
+            val destination = requireNotNull(target.url.toHttpUrlOrNull())
+            val builder = CredentialScope.scope(Request.Builder().url(destination), destination)
+            val original = target.url == target.initialUrl
+            if (target.userAgent.isNotEmpty()) builder.header("User-Agent", target.userAgent)
+            if (original && target.headerRetryStep < 2 && target.cookies.isNotEmpty())
+                builder.header("Cookie", target.cookies)
+            if (original && target.headerRetryStep == 0)
+                CredentialScope.referer(target.referer, destination)?.let { builder.header("Referer", it) }
+            if (target.resolvedMime?.startsWith("image/") == true)
+                builder.header("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
+            if (original) applyCapturedHeaders(builder, target)
+            builder.header("Accept-Encoding", "identity")
+            // No strong validator means we cannot safely append to an existing file.
+            if (target.downloaded > 0 && target.etag != null) {
+                builder.header("Range", "bytes=" + target.downloaded + "-")
+                builder.header("If-Range", target.etag!!)
             }
+            val request = builder.build()
+            val call = CLIENT.newCall(request)
+            activeCall = call
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, error: IOException) {
+                    synchronized(lock) {
+                        if (isActive(target, attempt) && activeCall === call)
+                            failTask(target, L10n.text(R.string.l10n_network_connection_failed))
+                    }
+                }
 
-            override fun onResponse(call: Call, response: Response) {
-                if (shouldRetryWithoutPageContext(target, response)) {
-                    response.close()
-                    target.headerRetryStep++
-                    Log.w(TAG, "retry id=" + target.id + " step=" + target.headerRetryStep
-                        + " http=" + response.code + " source=" + safeEndpoint(target.url))
-                    updateRecord(target, BrowserDownloadStore.STATUS_DOWNLOADING, "",
-                        if (target.headerRetryStep == 1) L10n.text(R.string.l10n_image_server_rejected_page_origin_retrying_without_r)
-                        else L10n.text(R.string.l10n_retrying_with_clean_direct_url))
-                    startRequest(target)
-                    return
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        transferExecutor.execute {
+                            response.use {
+                                try {
+                                    synchronized(lock) {
+                                        if (!isActive(target, attempt) || activeCall !== call) return@execute
+                                        if (shouldRetryWithoutPageContext(target, response)) {
+                                            response.close()
+                                            target.headerRetryStep++
+                                            Log.w(TAG, "retry id=" + target.id + " http=" + response.code)
+                                            startRequest(target)
+                                            return@execute
+                                        }
+                                    }
+                                    handleResponse(target, attempt, response)
+                                } catch (error: Exception) {
+                                    synchronized(lock) {
+                                        if (isActive(target, attempt)) failTask(target,
+                                            if (!response.isSuccessful) L10n.text(R.string.l10n_server_returned_http) + response.code
+                                            else L10n.text(R.string.l10n_download_failed))
+                                    }
+                                }
+                            }
+                        }
+                    } catch (error: RejectedExecutionException) { response.close() }
                 }
-                handleResponse(target, response)
-            }
-        })
+            })
+        } catch (error: Exception) {
+            if (isActive(target, attempt)) failTask(target, L10n.text(R.string.l10n_network_connection_failed))
+        }
     }
 
     private fun applyCapturedHeaders(request: Request.Builder, target: DownloadTask) {
@@ -368,7 +417,6 @@ class BrowserDownloadService : Service() {
                 val name = names.next()
                 val lower = name.lowercase(Locale.ROOT)
                 val basic = "accept" == lower || "accept-language" == lower
-                    || "referer" == lower
                 val pageContext = "origin" == lower || lower.startsWith("sec-fetch-")
                     || "x-requested-with" == lower || "purpose" == lower
                     || "dpr" == lower || "width" == lower
@@ -376,7 +424,8 @@ class BrowserDownloadService : Service() {
                 if (!(basic || (target.headerRetryStep == 0 && pageContext))) continue
                 val value = headers.optString(name, "")
                 if (value.isNotEmpty() && value.indexOf('\n') < 0 && value.indexOf('\r') < 0) {
-                    request.header(name, value)
+                    val safe = if (lower == "origin") CredentialScope.origin(value) else value
+                    if (safe != null) request.header(name, safe)
                 }
             }
         } catch (ignored: Exception) { }
@@ -392,49 +441,53 @@ class BrowserDownloadService : Service() {
         return expected.startsWith("image/") && actual.startsWith("text/html")
     }
 
-    private fun handleResponse(target: DownloadTask, response: Response) {
-        response.use {
-            if (!response.isSuccessful) throw IOException(L10n.text(R.string.l10n_server_returned_http) + response.code)
-            val body = response.body
-            if (body == null) throw IOException(L10n.text(R.string.l10n_server_returned_no_file_content))
-            val resumed = target.downloaded > 0 && response.code == 206
-            if (target.downloaded > 0 && !resumed) {
-                // If the server ignores Range, overwrite from the beginning rather than appending a full response to a partial file.
+    private fun handleResponse(target: DownloadTask, attempt: Long, response: Response) {
+        if (!response.isSuccessful) throw IOException("HTTP failure")
+        val body = response.body ?: throw IOException("Missing body")
+        val output = synchronized(lock) {
+            if (!isActive(target, attempt)) return
+            if (target.resolvedMime?.startsWith("image/") == true &&
+                response.header("Content-Type").orEmpty().startsWith("text/html", true))
+                throw IOException("Unexpected HTML")
+            val remaining = body.contentLength()
+            val resumed = response.code == 206
+            val reportedEtag = response.header("ETag")?.takeIf { it.startsWith("\"") && it.endsWith("\"") }
+            if (resumed) {
+                val range = Regex("bytes ([0-9]+)-([0-9]+)/([0-9]+)")
+                    .matchEntire(response.header("Content-Range").orEmpty()) ?: throw IOException("Invalid range")
+                val (start, end, total) = range.destructured
+                val first = start.toLong()
+                val last = end.toLong()
+                val size = total.toLong()
+                if (target.downloaded <= 0 || first != target.downloaded || last < first ||
+                    last >= size || last != size - 1 || target.etag == null || reportedEtag != target.etag ||
+                    target.resumeUrl != response.request.url.toString() ||
+                    (remaining >= 0 && remaining != last - first + 1))
+                    throw IOException("Unexpected range")
+                target.total = size
+            } else {
                 target.downloaded = 0
+                target.total = remaining
+                target.etag = reportedEtag
+                target.resumeUrl = response.request.url.toString()
             }
             if (target.contentUri == null && target.partialFile == null) {
-                val info = BrowserDownloadResolver.resolve(
-                    response.request.url.toString(),
+                val info = BrowserDownloadResolver.resolve(response.request.url.toString(),
                     response.header("Content-Disposition", target.contentDisposition),
                     response.header("Content-Type", target.mimeType))
                 target.fileName = info.fileName
                 target.resolvedMime = info.mimeType
                 createDestination(target)
-                updateRecord(target, BrowserDownloadStore.STATUS_DOWNLOADING, "", "")
             }
-            val remaining = body.contentLength()
-            target.total = if (remaining > 0) target.downloaded + remaining else -1
-            body.byteStream().use { input ->
-                openOutput(target, resumed).use { output ->
-                    val buffer = ByteArray(32 * 1024)
-                    var lastUpdate = 0L
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count == -1) break
-                        if (target.paused || target.cancelled) return
-                        output.write(buffer, 0, count)
-                        target.downloaded += count
-                        val now = System.currentTimeMillis()
-                        if (now - lastUpdate >= 500) {
-                            lastUpdate = now
-                            updateProgress(target)
-                        }
-                    }
-                    output.flush()
-                }
-            }
-            synchronized(lock) {
-                if (!target.paused && !target.cancelled && target == task) completeTask(target)
+            openOutput(target, resumed)
+        }
+        output.use { saved ->
+            body.byteStream().use { input -> if (!copyTransfer(target, attempt, input, saved)) return }
+        }
+        synchronized(lock) {
+            if (isActive(target, attempt)) {
+                if (target.total >= 0 && target.total != target.downloaded) throw IOException("Incomplete response")
+                completeTask(target)
             }
         }
     }
@@ -444,6 +497,7 @@ class BrowserDownloadService : Service() {
             val current = task ?: return
             if (current.finished || current.paused) return
             current.paused = true
+            generation++
             activeCall?.cancel()
             activeSession?.cancel()
             closeActiveProxy()
@@ -468,9 +522,9 @@ class BrowserDownloadService : Service() {
         synchronized(lock) {
             val current = task ?: return
             current.cancelled = true
+            generation++
             activeCall?.cancel()
             activeSession?.cancel()
-            activeImportThread?.interrupt()
             closeActiveProxy()
             deletePartial(current)
             current.finished = true
@@ -486,20 +540,19 @@ class BrowserDownloadService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val ready = ContentValues()
             ready.put(MediaStore.Downloads.IS_PENDING, 0)
-            contentResolver.update(target.contentUri!!, ready, null, null)
+            if (contentResolver.update(target.contentUri!!, ready, null, null) <= 0) throw IOException("Commit failed")
         } else if (target.partialFile != null && target.finalFile != null
             && !target.partialFile!!.renameTo(target.finalFile!!)) {
             throw IOException(L10n.text(R.string.l10n_unable_to_rename_file))
         }
-        target.finished = true
-        Log.i(TAG, "completed id=" + target.id + " source=" + safeEndpoint(target.url)
-            + " bytes=" + target.downloaded)
+        Log.i(TAG, "completed id=" + target.id + " bytes=" + target.downloaded)
         val localUri: String
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             localUri = target.contentUri.toString()
         } else {
             localUri = FileProvider.getUriForFile(this, packageName + ".files", target.finalFile!!).toString()
         }
+        target.finished = true
         updateRecord(target, BrowserDownloadStore.STATUS_COMPLETED, localUri, "")
         val done = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_download_24)
@@ -512,7 +565,7 @@ class BrowserDownloadService : Service() {
     }
 
     private fun failTask(target: DownloadTask, reason: String) {
-        Log.e(TAG, "failed id=" + target.id + " source=" + safeEndpoint(target.url) + " reason=" + reason)
+        Log.e(TAG, "failed id=" + target.id)
         closeActiveProxy()
         deletePartial(target)
         target.finished = true
@@ -536,13 +589,6 @@ class BrowserDownloadService : Service() {
         stopSelfResult(latestStartId)
     }
 
-    private fun safeEndpoint(value: String): String = try {
-        val uri = Uri.parse(value)
-        uri.scheme + "://" + (uri.host ?: "local")
-    } catch (ignored: Exception) {
-        "unknown"
-    }
-
     private fun createDestination(target: DownloadTask) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues()
@@ -564,7 +610,7 @@ class BrowserDownloadService : Service() {
 
     private fun openOutput(target: DownloadTask, append: Boolean): OutputStream {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val output = contentResolver.openOutputStream(target.contentUri!!, if (append) "wa" else "w")
+            val output = contentResolver.openOutputStream(target.contentUri!!, if (append) "wa" else "wt")
             if (output == null) throw IOException(L10n.text(R.string.l10n_cannot_open_download_file))
             return output
         }
@@ -573,7 +619,7 @@ class BrowserDownloadService : Service() {
 
     private fun deletePartial(target: DownloadTask) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && target.contentUri != null) {
-            contentResolver.delete(target.contentUri!!, null, null)
+            runCatching { contentResolver.delete(target.contentUri!!, null, null) }
         } else if (target.partialFile != null && target.partialFile!!.exists()) {
             target.partialFile!!.delete()
         }
@@ -628,6 +674,7 @@ class BrowserDownloadService : Service() {
 
     private fun serviceIntent(action: String, requestCode: Int): PendingIntent {
         val intent = Intent(this, BrowserDownloadService::class.java).setAction(action)
+            .putExtra(EXTRA_DOWNLOAD_ID, task?.id ?: -1L)
         return PendingIntent.getService(this, requestCode, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
@@ -684,13 +731,15 @@ class BrowserDownloadService : Service() {
     }
 
     override fun onDestroy() {
-        activeCall?.cancel()
-        activeSession?.cancel()
-        activeImportThread?.interrupt()
-        closeActiveProxy()
         synchronized(lock) {
+            generation++
+            activeCall?.cancel()
+            activeSession?.cancel()
+            closeActiveProxy()
+            transferExecutor.shutdown()
             val current = task
             if (current != null && !current.finished && !current.cancelled) {
+                deletePartial(current)
                 updateRecord(current, BrowserDownloadStore.STATUS_FAILED, "", L10n.text(R.string.l10n_download_service_stopped))
             }
         }
@@ -708,14 +757,14 @@ class BrowserDownloadService : Service() {
     /** Current download task state; service thread owns fields and volatile enables cross-thread reads. */
     private class DownloadTask(
         id: Long,
-        initialUrl: String,
+        val initialUrl: String,
         val userAgent: String,
         val cookies: String,
         val contentDisposition: String,
         val mimeType: String,
         fileName: String,
         initialResolvedMime: String?,
-        val autoConvert: Boolean,
+        var autoConvert: Boolean,
         outputFormat: String,
         val referer: String,
         val localSourcePath: String,
@@ -744,6 +793,8 @@ class BrowserDownloadService : Service() {
         val outputFormat: String = if (outputFormat.isEmpty()) "mp4" else outputFormat
         val fallbackUrls: Array<String> = fallbackUrls ?: arrayOf()
         var headerRetryStep = 0
+        var etag: String? = null
+        var resumeUrl: String? = null
     }
 
     companion object {
@@ -773,6 +824,6 @@ class BrowserDownloadService : Service() {
         private const val NOTIFICATION_ID = 3107
         private val RELATIVE_DIRECTORY = Environment.DIRECTORY_DOWNLOADS + "/Toolbox"
         private val CLIENT = OkHttpClient.Builder()
-            .followRedirects(true).followSslRedirects(true).build()
+            .followRedirects(true).followSslRedirects(true).addNetworkInterceptor(CredentialScope.interceptor).build()
     }
 }

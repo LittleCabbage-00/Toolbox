@@ -686,12 +686,10 @@ class SearchActivity : BaseActivity() {
                         // - Some versions return a JSON object literal directly.
                         // Support both formats to prevent losing all detected results on either version.
                         val object_ = if (raw.startsWith("{")) {
-                            Log.d(TAG, "collect: object literal, prefix=" + raw.take(120))
                             JSONObject(raw)
                         } else {
                             // As in resolveTouchedImageUrl, unwrap the string literal through JSONArray before parsing the object.
                             val payload = JSONArray("[" + raw + "]").optString(0, "")
-                            Log.d(TAG, "collect: string literal, prefix=" + payload.take(120))
                             JSONObject(payload)
                         }
                         val urls = object_.optJSONArray("urls")
@@ -742,7 +740,7 @@ class SearchActivity : BaseActivity() {
                                 ") resources=" + target.resources.size)
                         }
                     } catch (t: Throwable) {
-                        Log.w(TAG, "collect parse failed, raw=" + raw.take(300), t)
+                        Log.w(TAG, "collect parse failed")
                     }
                     // Aggregate and sort in the background; pass only results and the playing flag to the main-thread dialog.
                     val resources: MutableList<MediaResourceAggregator.Resource>
@@ -1403,13 +1401,9 @@ class SearchActivity : BaseActivity() {
 
     private fun startDownloadService(download: PendingDownload) {
         pendingDownload = null
-        // Media CDNs often do not hold the login cookies; those cookies live on the page domain.
-        // Reading cookies only for the download URL can yield nothing and cause segment requests to fail.
-        // Merge page and media domain cookies and pass them to the proxy.
-        val cookieManager = CookieManager.getInstance()
-        val pageCookies = cookieManager.getCookie(if (current == null) download.url else current!!.url)
-        val mediaCookies = cookieManager.getCookie(download.url)
-        val cookies = mergeCookies(pageCookies, mediaCookies)
+        val cookies = if (download.url.startsWith("https://", true) || download.url.startsWith("http://", true))
+            runCatching { CookieManager.getInstance().getCookie(download.url) }.getOrNull().orEmpty()
+        else ""
         val downloadId = System.currentTimeMillis()
         val service = Intent(this, BrowserDownloadService::class.java)
             .setAction(BrowserDownloadService.ACTION_START)
@@ -1429,17 +1423,6 @@ class SearchActivity : BaseActivity() {
         service.putExtra(BrowserDownloadService.EXTRA_FALLBACK_URLS, download.fallbackUrls)
         ContextCompat.startForegroundService(this, service)
         Toast.makeText(this, L10n.text(R.string.l10n_download_started_control_it_from_notifications), Toast.LENGTH_SHORT).show()
-    }
-
-    /** Merge page and media domain cookies; retain page cookies if the media domain has none. */
-    private fun mergeCookies(pageCookies: String?, mediaCookies: String?): String {
-        val merged = StringBuilder()
-        if (!pageCookies.isNullOrEmpty()) merged.append(pageCookies)
-        if (!mediaCookies.isNullOrEmpty()) {
-            if (merged.isNotEmpty()) merged.append("; ")
-            merged.append(mediaCookies)
-        }
-        return merged.toString()
     }
 
     /** Provide one download entry point for image and ordinary link WebView hit types. */

@@ -2,7 +2,7 @@ name: Android localization validation
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, audit/security-performance]
     paths:
       - 'app/**'
       - 'scripts/check_localization.py'
@@ -40,3 +40,10 @@ jobs:
           "$SDKMANAGER" --channel=3 --install "platforms;android-37.0" "build-tools;37.0.0"
       - name: Build debug APK and instrumentation tests; run JVM tests
         run: bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --no-daemon
+      - name: Upload audit APK
+        if: github.ref == 'refs/heads/audit/security-performance'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Toolbox-audit-arm64-debug
+          path: app/build/outputs/apk/debug/*arm64*.apk
+          if-no-files-found: error
