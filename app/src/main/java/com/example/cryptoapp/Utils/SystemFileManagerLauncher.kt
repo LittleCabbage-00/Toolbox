@@ -1,5 +1,8 @@
 package com.example.cryptoapp.Utils
 
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -13,10 +16,10 @@ import java.util.LinkedHashSet
 import java.util.Locale
 
 /**
- * 只启动处理 SAF 的系统 DocumentsUI，不再打开厂商普通文件管理器的首页。
+ * Launch only the system DocumentsUI SAF picker, not the manufacturer's ordinary file manager home.
  *
- * 不同 ROM 可以替换 DocumentsUI 的包名，因此以 ACTION_OPEN_DOCUMENT_TREE 的真实解析结果为准，
- * 再结合组件名和系统应用标记排序；setComponent() 确保打开的是文档选择 Activity。
+ * ROMs can replace the DocumentsUI package name, so use actual ACTION_OPEN_DOCUMENT_TREE resolution
+ * and rank by component name/system-app flag; setComponent() ensures the document picker Activity opens.
  */
 object SystemFileManagerLauncher {
     @JvmStatic
@@ -30,7 +33,7 @@ object SystemFileManagerLauncher {
             if (tryStart(activity, Intent(tree).setComponent(component))) return
         }
 
-        // ROM 可能不公开可查询组件，但仍能通过系统默认解析器进入 DocumentsUI。
+        // A ROM may hide queryable components but still resolve DocumentsUI through the system default.
         if (tryStart(activity, tree)) return
 
         val document = openDocumentIntent()
@@ -39,7 +42,7 @@ object SystemFileManagerLauncher {
         }
         if (tryStart(activity, document)) return
 
-        Toast.makeText(activity, "系统未提供可用的 DocumentsUI，已打开存储设置", Toast.LENGTH_LONG).show()
+        Toast.makeText(activity, L10n.text(R.string.l10n_no_compatible_documentsui_opened_storage_settings), Toast.LENGTH_LONG).show()
         tryStart(activity, Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))
     }
 
@@ -68,7 +71,7 @@ object SystemFileManagerLauncher {
             .putExtra("android.content.extra.FANCY", true)
             .putExtra("android.content.extra.SHOW_FILESIZE", true)
 
-    /** 返回实际响应 SAF Intent 的 Activity；DocumentsUI 命名组件优先，ROM 自定义组件随后。 */
+    /** Return activities that actually respond to the SAF Intent; prioritize named DocumentsUI components, then ROM variants. */
     private fun resolveDocumentsUiComponents(activity: Activity, intent: Intent): List<ComponentName> {
         val resolved = activity.packageManager.queryIntentActivities(intent, 0)
             .sortedBy { componentPriority(it) }

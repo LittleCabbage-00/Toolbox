@@ -2,12 +2,12 @@ package com.example.cryptoapp.Bing
 
 import java.io.File
 
-/** 壁纸方向：横屏（原生 16:9 UHD）与竖屏（由横屏中心裁剪放大生成的 9:16）。 */
+/** Wallpaper orientation: native 16:9 landscape UHD or 9:16 portrait cropped and enlarged from landscape. */
 enum class Orientation { LANDSCAPE, PORTRAIT }
 
 /**
- * Bing 每日一图的单日记录。所有 URL 与本地文件名都由 API 字段派生，不单独存储。
- * startDate 形如 YYYYMMDD，是去重 key 与缓存文件名主干。
+ * One Bing daily image record. URLs and local file names derive from API fields rather than being stored separately.
+ * startDate is YYYYMMDD and serves as the deduplication key and cache filename stem.
  */
 data class BingWallpaperDay(
     val startDate: String,
@@ -18,37 +18,37 @@ data class BingWallpaperDay(
     val landscapePreviewUrl: String,
     val portraitPreviewUrl: String
 ) {
-    /** 横屏 4K 缓存：3840×2160 原图。 */
+    /** Landscape 4K cache: original 3840×2160 image. */
     fun landscapeUhdFile(dir: File) = File(dir, "${startDate}_UHD.jpg")
 
-    /** 竖屏 4K 缓存：由横屏中心裁剪放大生成的 2160×3840。 */
+    /** Portrait 4K cache: 2160×3840, cropped and enlarged from landscape. */
     fun portraitUhdFile(dir: File) = File(dir, "${startDate}_portrait.jpg")
 
-    /** 已保存去重 key（写入 config prefs）。 */
+    /** Deduplication key for saved files (stored in config preferences). */
     fun savedPrefKey(orientation: Orientation) = "${startDate}_${orientation.name}"
 }
 
-/** Bing 图片服务 URL 构建。请求需带 User-Agent 避免 403。 */
+/** Bing image URL construction. Requests need a User-Agent to avoid HTTP 403. */
 object BingUrls {
     private const val HOST = "https://cn.bing.com"
     private const val API = "https://cn.bing.com/HPImageArchive.aspx?format=js&idx=%d&n=%d&mkt=zh-CN"
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 
-    /** 官方 JSON 元数据接口；idx=0 为今天，n=8 一次最多 8 天。 */
+    /** Official JSON metadata API: idx=0 means today and n=8 is at most eight days per request. */
     fun api(idx: Int, n: Int) = String.format(API, idx, n)
 
-    /** 每个请求都带 UA 的 Request 便捷构造。 */
+    /** Convenience Request builder with a UA on every request. */
     fun request(url: String) = okhttp3.Request.Builder()
         .url(url)
         .header("User-Agent", UA)
         .build()
 
-    /** 相对路径（含 1920x1080）补全为绝对 URL（默认 1920×1080 预览）。 */
+    /** Convert relative paths containing 1920x1080 to absolute URLs (1920×1080 preview by default). */
     fun absolute(path: String) = HOST + path
 
-    /** 横屏 UHD：1920x1080 → UHD，得到 3840×2160 原图。 */
+    /** Landscape UHD: replace 1920x1080 with UHD for the original 3840×2160 image. */
     fun landscapeUhd(path: String) = HOST + path.replace("1920x1080", "UHD")
 
-    /** 竖屏预览（Bing 原生最大竖屏 1080×1920）。 */
+    /** Portrait preview (Bing's maximum native portrait size is 1080×1920). */
     fun portraitPreview(path: String) = HOST + path.replace("1920x1080", "1080x1920")
 }

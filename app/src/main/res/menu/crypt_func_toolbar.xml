@@ -3,9 +3,9 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <item android:id="@+id/toQQ"
-        android:title="进入QQ">
+        android:title="@string/l10n_open_qq">
     </item>
     <item android:id="@+id/exit"
-    android:title="退出">
+    android:title="@string/l10n_exit">
     </item>
 </menu>

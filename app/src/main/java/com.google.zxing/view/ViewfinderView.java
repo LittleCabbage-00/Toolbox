@@ -54,28 +54,28 @@ public final class ViewfinderView extends View {
   private static final int[]  SCANNER_ALPHA                 =   {0, 64, 128, 192, 255, 192, 128, 64};
   private static final long   ANIMATION_DELAY               =   10L;
   private static final int    OPAQUE                        =   0xFF;
-  private static final int    CORNER_RECT_WIDTH             =   8;  //扫描区边角的宽
-  private static final int    CORNER_RECT_HEIGHT            =   40; //扫描区边角的高
-  private static final int    SCANNER_LINE_MOVE_DISTANCE    =   5;  //扫描线移动距离
-  private static final int    SCANNER_LINE_HEIGHT           =   10;  //扫描线宽度
+  private static final int    CORNER_RECT_WIDTH             =   8;  //Scan frame corner width
+  private static final int    CORNER_RECT_HEIGHT            =   40; //Scan frame corner height
+  private static final int    SCANNER_LINE_MOVE_DISTANCE    =   5;  //Scan line travel distance
+  private static final int    SCANNER_LINE_HEIGHT           =   10;  //Scan line width
 
   private final Paint paint;
   private Bitmap resultBitmap;
-  //模糊区域颜色
+  // Mask color.
   private final int maskColor;
   private final int resultColor;
-  //扫描区域边框颜色
+  // Scan area border color.
   private final int frameColor;
-  //扫描线颜色
+  // Scan line color.
   private final int laserColor;
-  //四角颜色
+  // Corner color.
   private final int cornerColor;
-  //扫描点的颜色
+  // Result point color.
   private final int resultPointColor;
   private int scannerAlpha;
-  //扫描区域提示文本
+  // Scan area hint text.
   private final String labelText;
-  //扫描区域提示文本颜色
+  // Scan area hint text color.
   private final int labelTextColor;
   private final float labelTextSize;
 
@@ -89,7 +89,7 @@ public final class ViewfinderView extends View {
   public ViewfinderView(Context context, AttributeSet attrs) {
     super(context, attrs);
 
-    //初始化自定义属性信息
+    // Initialize custom attributes.
     TypedArray array = context.obtainStyledAttributes(attrs, R.styleable.ViewfinderView);
     laserColor = array.getColor(R.styleable.ViewfinderView_laser_color, 0x00FF00);
     cornerColor = array.getColor(R.styleable.ViewfinderView_corner_color, 0x00FF00);
@@ -134,9 +134,9 @@ public final class ViewfinderView extends View {
     } else {
       // Draw a two pixel solid black border inside the framing rect
       drawFrame(canvas, frame);
-      // 绘制边角
+      // Draw corners.
       drawCorner(canvas, frame);
-      //绘制提示信息
+      // Draw hint.
       drawTextInfo(canvas, frame);
       // Draw a red "laser scanner" line through the middle to show decoding is active
       drawLaserScanner(canvas, frame);
@@ -164,12 +164,12 @@ public final class ViewfinderView extends View {
 
       // Request another update at the animation interval, but only repaint the laser line,
       // not the entire viewfinder mask.
-      //指定重绘区域，该方法会在子线程中执行
+      // Specify redraw area; this method runs on a worker thread.
       postInvalidateDelayed(ANIMATION_DELAY, frame.left, frame.top, frame.right, frame.bottom);
     }
   }
 
-  //绘制文本
+  // Draw text.
   private void drawTextInfo(Canvas canvas, Rect frame) {
     paint.setColor(labelTextColor);
     paint.setTextSize(labelTextSize);
@@ -178,27 +178,27 @@ public final class ViewfinderView extends View {
   }
 
 
-  //绘制边角
+  // Draw corners.
   private void drawCorner(Canvas canvas, Rect frame) {
     paint.setColor(cornerColor);
-    //左上
+    // Top left.
     canvas.drawRect(frame.left, frame.top, frame.left + CORNER_RECT_WIDTH, frame.top + CORNER_RECT_HEIGHT, paint);
     canvas.drawRect(frame.left, frame.top, frame.left + CORNER_RECT_HEIGHT, frame.top + CORNER_RECT_WIDTH, paint);
-    //右上
+    // Top right.
     canvas.drawRect(frame.right - CORNER_RECT_WIDTH, frame.top, frame.right, frame.top + CORNER_RECT_HEIGHT, paint);
     canvas.drawRect(frame.right - CORNER_RECT_HEIGHT, frame.top, frame.right, frame.top + CORNER_RECT_WIDTH, paint);
-    //左下
+    // Bottom left.
     canvas.drawRect(frame.left, frame.bottom - CORNER_RECT_WIDTH, frame.left + CORNER_RECT_HEIGHT, frame.bottom, paint);
     canvas.drawRect(frame.left, frame.bottom - CORNER_RECT_HEIGHT, frame.left + CORNER_RECT_WIDTH, frame.bottom, paint);
-    //右下
+    // Bottom right.
     canvas.drawRect(frame.right - CORNER_RECT_WIDTH, frame.bottom - CORNER_RECT_HEIGHT, frame.right, frame.bottom, paint);
     canvas.drawRect(frame.right - CORNER_RECT_HEIGHT, frame.bottom - CORNER_RECT_WIDTH, frame.right, frame.bottom, paint);
   }
 
-  //绘制扫描线
+  // Draw scan line.
   private void drawLaserScanner(Canvas canvas, Rect frame) {
     paint.setColor(laserColor);
-   // 线性渐变
+   // Linear gradient.
     LinearGradient linearGradient = new LinearGradient(
             frame.left, scannerStart,
             frame.left, scannerStart + SCANNER_LINE_HEIGHT,
@@ -224,9 +224,9 @@ public final class ViewfinderView extends View {
 
     paint.setShader(radialGradient);
     if(scannerStart <= scannerEnd) {
-      //矩形
+      // Rectangle.
 //      canvas.drawRect(frame.left, scannerStart, frame.right, scannerStart + SCANNER_LINE_HEIGHT, paint);
-      //椭圆
+      // Ellipse.
       RectF rectF = new RectF(frame.left + 2 * SCANNER_LINE_HEIGHT, scannerStart, frame.right - 2 * SCANNER_LINE_HEIGHT, scannerStart + SCANNER_LINE_HEIGHT);
       canvas.drawOval(rectF, paint);
       scannerStart += SCANNER_LINE_MOVE_DISTANCE;
@@ -236,14 +236,14 @@ public final class ViewfinderView extends View {
     paint.setShader(null);
   }
 
-  //处理颜色模糊
+  // Handle color blur.
   public int shadeColor(int color) {
     String hax = Integer.toHexString(color);
     String result = "20"+hax.substring(2);
     return Integer.valueOf(result, 16);
   }
 
-  // 绘制扫描区边框 Draw a two pixel solid black border inside the framing rect
+  // Draw a two-pixel solid black border inside the framing rectangle.
   private void drawFrame(Canvas canvas, Rect frame) {
     paint.setColor(frameColor);
     canvas.drawRect(frame.left, frame.top, frame.right + 1, frame.top + 2, paint);
@@ -252,7 +252,7 @@ public final class ViewfinderView extends View {
     canvas.drawRect(frame.left, frame.bottom - 1, frame.right + 1, frame.bottom + 1, paint);
   }
 
-  // 绘制模糊区域 Draw the exterior (i.e. outside the framing rect) darkened
+  // Draw the darkened area outside the framing rectangle.
   private void drawExterior(Canvas canvas, Rect frame, int width, int height) {
     paint.setColor(resultBitmap != null ? resultColor : maskColor);
     canvas.drawRect(0, 0, width, frame.top, paint);

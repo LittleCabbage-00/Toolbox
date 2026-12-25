@@ -1,5 +1,8 @@
 package com.example.cryptoapp.Activities
 
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
@@ -22,7 +25,7 @@ import com.google.android.material.snackbar.Snackbar
 import java.text.DateFormat
 import java.util.Date
 
-/** 浏览器历史记录独立页面：支持搜索、打开、单条删除和清空。 */
+/** Dedicated browser history screen with search, open, individual deletion and clear-all. */
 class BrowserHistoryActivity : BaseActivity() {
     private lateinit var binding: ActivityBrowserHistoryBinding
     private lateinit var store: BrowserHistoryStore
@@ -35,7 +38,7 @@ class BrowserHistoryActivity : BaseActivity() {
         store = BrowserHistoryStore(this)
 
         binding.toolbar.setNavigationOnClickListener { finish() }
-        // RecyclerView 没有 LayoutManager 时即使仓库有数据也不会创建或显示任何条目。
+        // RecyclerView without a LayoutManager cannot create or show entries even when the store contains data.
         binding.historyList.layoutManager = LinearLayoutManager(this)
         binding.historyList.adapter = adapter
         binding.historyList.setHasFixedSize(true)
@@ -68,15 +71,15 @@ class BrowserHistoryActivity : BaseActivity() {
     private fun deleteEntry(entry: BrowserHistoryEntry) {
         store.delete(entry.id)
         refresh()
-        Snackbar.make(binding.root, "已删除一条历史记录", Snackbar.LENGTH_SHORT).show()
+        Snackbar.make(binding.root, L10n.text(R.string.l10n_history_item_deleted), Snackbar.LENGTH_SHORT).show()
     }
 
     private fun confirmClearAll() {
         MaterialAlertDialogBuilder(this)
-            .setTitle("清空历史记录？")
-            .setMessage("此操作无法撤销。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("清空") { _, _ ->
+            .setTitle(L10n.text(R.string.l10n_clear_history))
+            .setMessage(L10n.text(R.string.l10n_this_action_cannot_be_undone))
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null)
+            .setPositiveButton(L10n.text(R.string.l10n_clear)) { _, _ ->
                 store.clear()
                 refresh()
             }

@@ -1,10 +1,13 @@
 package com.example.cryptoapp.Browser
 
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 下载记录仓库：服务和下载管理页共享同一份持久化状态。 */
+/** Download record store: the service and manager share persistent state. */
 class BrowserDownloadStore(context: Context) {
     private val preferences = context.applicationContext
         .getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
@@ -63,7 +66,7 @@ class BrowserDownloadStore(context: Context) {
             for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index) ?: continue
                 result.add(DownloadRecord(
-                    item.optLong("id"), item.optString("name", "网页文件"),
+                    item.optLong("id"), item.optString("name", L10n.text(R.string.l10n_web_file)),
                     item.optString("url"), item.optString("mime", "application/octet-stream"),
                     item.optString("status", STATUS_FAILED), item.optLong("downloaded"),
                     item.optLong("total", -1), item.optString("uri"), item.optString("error"),

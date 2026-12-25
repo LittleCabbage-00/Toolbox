@@ -1,5 +1,8 @@
 package com.example.cryptoapp.Activities
 
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -18,8 +21,8 @@ import java.util.concurrent.Executors
 import okhttp3.OkHttpClient
 
 /**
- * FFmpeg 音视频转换工具。SAF 文件先复制到应用缓存，转换完成后再写回用户选择的 URI；
- * 网页 m3u8/媒体 URL 由 FFmpeg 直接读取，避免把整段流预先载入内存。
+ * FFmpeg conversion tool. Copy SAF input into the app cache, then write converted output to the selected URI;
+ * FFmpeg reads web m3u8/media URLs directly without loading the entire stream into memory first.
  */
 class MediaTranscodeActivity : BaseActivity() {
     private lateinit var binding: ActivityMediaTranscodeBinding
@@ -50,18 +53,18 @@ class MediaTranscodeActivity : BaseActivity() {
         binding.toolbar.setNavigationOnClickListener { finish() }
         sourceUrl = intent.getStringExtra(EXTRA_SOURCE_URL)
         referer = intent.getStringExtra(EXTRA_REFERER)
-        binding.sourceValue.text = sourceUrl ?: "尚未选择媒体文件"
+        binding.sourceValue.text = sourceUrl ?: L10n.text(R.string.l10n_no_media_file_selected)
         configureFormats()
         binding.chooseSourceButton.setOnClickListener { openSource.launch(arrayOf("video/*", "audio/*", "application/vnd.apple.mpegurl", "*/*")) }
         binding.convertButton.setOnClickListener {
-            if (sourceUri == null && sourceUrl.isNullOrBlank()) return@setOnClickListener message("请先选择文件或从浏览器资源嗅探传入网址")
+            if (sourceUri == null && sourceUrl.isNullOrBlank()) return@setOnClickListener message(L10n.text(R.string.l10n_select_a_file_or_pass_a_url_from_browser_resource_de))
             createOutput.launch("toolbox-${System.currentTimeMillis()}.${format.extension}")
         }
         binding.cancelButton.setOnClickListener {
             activeSession?.cancel()
             activeProxy?.close(); activeProxy = null
             setBusy(false)
-            message("已请求停止转换")
+            message(L10n.text(R.string.l10n_conversion_stop_requested))
         }
     }
 
@@ -75,7 +78,7 @@ class MediaTranscodeActivity : BaseActivity() {
     private fun startConversion() {
         val outputUri = destinationUri ?: return
         setBusy(true)
-        binding.logText.text = "正在准备输入…"
+        binding.logText.text = L10n.text(R.string.l10n_preparing_input)
         ioWorker.execute {
             val remoteUrl = sourceUrl
             val input = if (remoteUrl != null) runCatching {
@@ -83,12 +86,12 @@ class MediaTranscodeActivity : BaseActivity() {
                     .also { activeProxy = it }.urlFor(remoteUrl)
             }.getOrNull() else copySourceToCache(sourceUri ?: return@execute)?.absolutePath
             if (input == null) {
-                runOnUiThread { setBusy(false); message("无法读取源文件") }
+                runOnUiThread { setBusy(false); message(L10n.text(R.string.l10n_unable_to_read_source_file)) }
                 return@execute
             }
             val output = File.createTempFile("toolbox-media-", ".${format.extension}", cacheDir)
             val command = buildCommand(input, output.absolutePath)
-            runOnUiThread { binding.logText.text = "FFmpeg 命令已启动\n输出格式：${format.title}" }
+            runOnUiThread { binding.logText.text = L10n.text(R.string.l10n_ffmpeg_command_started_output_format, format.title) }
             activeSession = FFmpegKit.executeAsync(command, { session ->
                 activeProxy?.close(); activeProxy = null
                 val converted = ReturnCode.isSuccess(session.returnCode)
@@ -99,12 +102,12 @@ class MediaTranscodeActivity : BaseActivity() {
                 if (sourceUrl == null) File(input).delete()
                 runOnUiThread {
                     setBusy(false)
-                    binding.logText.text = if (saved) "转换完成，文件已保存" else
-                        "转换失败\n${session.failStackTrace.orEmpty()}\n${session.output.orEmpty().takeLast(3000)}"
-                    message(if (saved) "转换完成" else "转换或保存失败，请查看日志")
+                    binding.logText.text = if (saved) L10n.text(R.string.l10n_conversion_complete_file_saved) else
+                        L10n.text(R.string.l10n_conversion_failed, session.failStackTrace.orEmpty(), session.output.orEmpty().takeLast(3000))
+                    message(if (saved) L10n.text(R.string.l10n_conversion_complete) else L10n.text(R.string.l10n_conversion_or_saving_failed_check_the_log))
                 }
             }, { log -> runOnUiThread { binding.logText.text = log.message.takeLast(3000) } }, { statistics ->
-                runOnUiThread { binding.progressText.text = "已处理 ${statistics.time / 1000.0} 秒" }
+                runOnUiThread { binding.progressText.text = L10n.text(R.string.l10n_processed_seconds, statistics.time / 1000.0) }
             })
         }
     }
@@ -142,9 +145,11 @@ class MediaTranscodeActivity : BaseActivity() {
         super.onDestroy()
     }
 
-    enum class OutputFormat(val title: String, val extension: String) {
-        MP4("视频 MP4（优先无损封装）", "mp4"), MKV("视频 MKV（优先无损封装）", "mkv"),
-        MP3("音频 MP3", "mp3"), M4A("音频 M4A / AAC", "m4a"), FLAC("音频 FLAC", "flac")
+    enum class OutputFormat(private val titleRes: Int, val extension: String) {
+        MP4(R.string.l10n_mp4_video_prefer_lossless_remux, "mp4"), MKV(R.string.l10n_mkv_video_prefer_lossless_remux, "mkv"),
+        MP3(R.string.l10n_mp3_audio, "mp3"), M4A(R.string.l10n_m4a_aac_audio, "m4a"), FLAC(R.string.l10n_flac_audio, "flac");
+
+        val title: String get() = L10n.text(titleRes)
     }
 
     companion object {

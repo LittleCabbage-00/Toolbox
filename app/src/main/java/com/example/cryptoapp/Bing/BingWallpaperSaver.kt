@@ -12,36 +12,36 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 
-/** 保存结果：是否新保存、是否已存在（供调用方决定弹窗）、是否失败。 */
+/** Save result: newly saved, already exists (caller decides whether to prompt), or failed. */
 enum class SaveResult { SAVED, ALREADY_SAVED, FAILED }
 
 /**
- * 把 Bing 壁纸保存到系统图片目录 Pictures/Toolbox，并处理「已保存过 → 替换/取消」去重。
+ * Save Bing wallpaper to Pictures/Toolbox and handle existing-image replace/cancel deduplication.
  *
- * 去重/替换要点：
- * - API ≥ 29：查 MediaStore.Images（DISPLAY_NAME + RELATIVE_PATH + IS_PENDING=0）判定已存在。
- *   替换时**必须用旧行 contentUri 覆盖写**——重新 insert 同名文件会被系统改成 "name (1).jpg"，
- *   变成两个文件而非覆盖。
- * - API < 29：查 File(Pictures/Toolbox/文件名).exists()，替换用 FileOutputStream 覆盖同名文件。
+ * Deduplication and replacement:
+ * - API 29+: look up completed MediaStore.Images rows by DISPLAY_NAME, RELATIVE_PATH and IS_PENDING=0.
+ *   Overwrite the existing row using its contentUri. Inserting with the same name creates "name (1).jpg",
+ *   resulting in two files instead of replacement.
+ * - API < 29: check File(Pictures/Toolbox/filename).exists(); overwrite using FileOutputStream.
  *
- * 保存写 IS_PENDING=1 的半成品，写完后清 0，失败删除半成品。
+ * Write pending files with IS_PENDING=1, clear it after completion, and delete incomplete files on failure.
  */
 object BingWallpaperSaver {
     private const val PREF_KEY_SAVED = "bing_saved"
     private const val MIME_JPEG = "image/jpeg"
 
-    /** 目标目录：Pictures/Toolbox。 */
+    /** Destination: Pictures/Toolbox. */
     private fun relativeDir() = Environment.DIRECTORY_PICTURES + "/Toolbox"
 
-    /** 确定性保存文件名，去重与替换都以它为准。 */
+    /** Deterministic output filename used by both deduplication and replacement. */
     fun displayName(day: BingWallpaperDay, orientation: Orientation): String {
         val suffix = if (orientation == Orientation.LANDSCAPE) "UHD" else "Portrait"
         return "Bing_${day.startDate}_$suffix.jpg"
     }
 
     /**
-     * 已保存判定。API≥29 查 MediaStore 完成行；API<29 查文件存在。
-     * 返回已存在文件的 contentUri（API<29 为 null），不存在返回 null。
+     * Check whether saved: API 29+ looks for a completed MediaStore row; lower APIs check file existence.
+     * Return the existing file contentUri (null on API <29); return null when absent.
      */
     fun findExisting(context: Context, day: BingWallpaperDay, orientation: Orientation): Uri? {
         val name = displayName(day, orientation)
@@ -65,8 +65,8 @@ object BingWallpaperSaver {
     }
 
     /**
-     * 写入新版本。force 为 true 时直接覆盖已存在文件（替换旧版）；false 时若已存在则不写。
-     * 返回是否真正写入。
+     * Write a new version. force=true overwrites an existing file; false skips it if already present.
+     * Return whether data was actually written.
      */
     fun write(context: Context, day: BingWallpaperDay, orientation: Orientation,
               source: File, force: Boolean): SaveResult {
@@ -100,7 +100,7 @@ object BingWallpaperSaver {
             resolver.openOutputStream(uri, "w")?.use { out ->
                 source.inputStream().use { it.copyTo(out, 64 * 1024) }
             } ?: return SaveResult.FAILED
-            // 替换旧版本时行已存在，无需再改 IS_PENDING；新插入的行写完清 0 才对外可见。
+            // Existing rows do not need IS_PENDING changes. Newly inserted rows become visible only when it is cleared.
             if (existing == null) {
                 resolver.update(uri, ContentValues().apply {
                     put(MediaStore.Images.Media.IS_PENDING, 0)
@@ -133,13 +133,13 @@ object BingWallpaperSaver {
     }
 
     /**
-     * 记录（或清除）某一天某个方向已保存到 MediaStore 的标记。
-     * 用于自动保存的静默去重，避免重复查询 MediaStore。
+     * Record or clear the marker indicating a date/orientation was saved to MediaStore.
+     * Used for silent automatic-saving deduplication without repeated MediaStore queries.
      */
     fun markSaved(context: Context, day: BingWallpaperDay, orientation: Orientation, saved: Boolean) {
         val prefs = context.getSharedPreferences("config", Context.MODE_PRIVATE)
         val key = day.savedPrefKey(orientation)
-        // getStringSet 返回的是不可持久化的引用集合，必须复制到新 HashSet 再 put 回去。
+        // getStringSet returns a reference set that cannot be persisted by mutation; copy to a new HashSet and put it back.
         val set = HashSet(prefs.getStringSet(PREF_KEY_SAVED, emptySet()))
         if (saved) set.add(key) else set.remove(key)
         prefs.edit().putStringSet(PREF_KEY_SAVED, set).apply()

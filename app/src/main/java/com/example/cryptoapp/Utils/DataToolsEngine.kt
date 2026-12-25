@@ -1,5 +1,8 @@
 package com.example.cryptoapp.Utils
 
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLDecoder
@@ -12,21 +15,24 @@ import java.time.format.DateTimeFormatter
 import java.util.Base64
 import java.util.UUID
 
-/** 常用文本与开发数据工具。这里只做编码和格式转换，不宣称提供加密能力。 */
+/** Common text/developer data tools. This performs encoding and format conversion, not encryption. */
 object DataToolsEngine {
-    enum class Operation(val title: String, val hint: String) {
-        BASE64_ENCODE("Base64 编码", "输入普通文本"),
-        BASE64_DECODE("Base64 解码", "输入 Base64 文本"),
-        URL_ENCODE("URL 参数编码", "输入需要放入 URL 参数的文本"),
-        URL_DECODE("URL 参数解码", "输入已编码的 URL 参数"),
-        HEX_ENCODE("文本转 Hex", "输入普通文本"),
-        HEX_DECODE("Hex 转文本", "输入十六进制字节，例如 e4bda0e5a5bd"),
-        JSON_FORMAT("JSON 格式化", "输入 JSON 对象或数组"),
-        JSON_MINIFY("JSON 压缩", "输入 JSON 对象或数组"),
-        TIMESTAMP_TO_DATE("时间戳转日期", "输入秒或毫秒时间戳"),
-        DATE_TO_TIMESTAMP("日期转时间戳", "格式：yyyy-MM-dd HH:mm:ss"),
-        UUID_GENERATE("生成 UUID", "无需输入"),
-        PASSWORD_GENERATE("生成安全密码", "输入长度，默认 20，范围 8–128")
+    enum class Operation(private val titleProvider: () -> String, private val hintProvider: () -> String) {
+        BASE64_ENCODE({ L10n.textOr(R.string.l10n_base64_encode, "Base64 encode") }, { L10n.textOr(R.string.l10n_enter_plain_text, "Enter plain text") }),
+        BASE64_DECODE({ L10n.textOr(R.string.l10n_base64_decode, "Base64 decode") }, { L10n.textOr(R.string.l10n_enter_base64_text, "Enter Base64 text") }),
+        URL_ENCODE({ L10n.textOr(R.string.l10n_url_parameter_encode, "URL parameter encode") }, { L10n.textOr(R.string.l10n_enter_text_for_a_url_parameter, "Enter text for a URL parameter") }),
+        URL_DECODE({ L10n.textOr(R.string.l10n_url_parameter_decode, "URL parameter decode") }, { L10n.textOr(R.string.l10n_enter_an_encoded_url_parameter, "Enter an encoded URL parameter") }),
+        HEX_ENCODE({ L10n.textOr(R.string.l10n_text_to_hex, "Text to hex") }, { L10n.textOr(R.string.l10n_enter_plain_text, "Enter plain text") }),
+        HEX_DECODE({ L10n.textOr(R.string.l10n_hex_to_text, "Hex to text") }, { L10n.textOr(R.string.l10n_enter_hexadecimal_bytes_e_g_e4bda0e5a5bd, "Enter hexadecimal bytes, e.g. e4bda0e5a5bd") }),
+        JSON_FORMAT({ L10n.textOr(R.string.l10n_format_json, "Format JSON") }, { L10n.textOr(R.string.l10n_enter_a_json_object_or_array, "Enter a JSON object or array") }),
+        JSON_MINIFY({ L10n.textOr(R.string.l10n_minify_json, "Minify JSON") }, { L10n.textOr(R.string.l10n_enter_a_json_object_or_array, "Enter a JSON object or array") }),
+        TIMESTAMP_TO_DATE({ L10n.textOr(R.string.l10n_timestamp_to_date, "Timestamp to date") }, { L10n.textOr(R.string.l10n_enter_a_timestamp_in_seconds_or_milliseconds, "Enter a timestamp in seconds or milliseconds") }),
+        DATE_TO_TIMESTAMP({ L10n.textOr(R.string.l10n_date_to_timestamp, "Date to timestamp") }, { L10n.textOr(R.string.l10n_format_yyyy_mm_dd_hh_mm_ss, "Format: yyyy-MM-dd HH:mm:ss") }),
+        UUID_GENERATE({ L10n.textOr(R.string.l10n_generate_uuid, "Generate UUID") }, { L10n.textOr(R.string.l10n_no_input_required, "No input required") }),
+        PASSWORD_GENERATE({ L10n.textOr(R.string.l10n_generate_secure_password, "Generate secure password") }, { L10n.textOr(R.string.l10n_enter_length_default_20_range_8_128, "Enter length (default 20, range 8–128)") });
+
+        val title: String get() = titleProvider()
+        val hint: String get() = hintProvider()
     }
 
     private val dateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
@@ -58,7 +64,7 @@ object DataToolsEngine {
 
     private fun decodeHex(value: String): String {
         val clean = value.replace(Regex("\\s|0x"), "")
-        require(clean.length % 2 == 0 && clean.matches(Regex("[0-9a-fA-F]*"))) { "Hex 必须由偶数个十六进制字符组成" }
+        require(clean.length % 2 == 0 && clean.matches(Regex("[0-9a-fA-F]*"))) { L10n.textOr(R.string.l10n_hex_must_contain_an_even_number_of_hexadecimal_chara, "Hex must contain an even number of hexadecimal characters") }
         val bytes = ByteArray(clean.length / 2) { index -> clean.substring(index * 2, index * 2 + 2).toInt(16).toByte() }
         return String(bytes, Charsets.UTF_8)
     }
@@ -67,16 +73,16 @@ object DataToolsEngine {
         when {
             it.startsWith("{") -> JSONObject(it).toString(indent)
             it.startsWith("[") -> JSONArray(it).toString(indent)
-            else -> error("请输入 JSON 对象或数组")
+            else -> error(L10n.textOr(R.string.l10n_enter_a_json_object_or_array_507, "Enter a JSON object or array"))
         }
     }
 
     private fun generatePassword(length: Int): String {
-        require(length in 8..128) { "密码长度必须在 8–128 之间" }
+        require(length in 8..128) { L10n.textOr(R.string.l10n_password_length_must_be_between_8_and_128, "Password length must be between 8 and 128") }
         val characters = mutableListOf<Char>()
         passwordGroups.forEach { group -> characters += group[secureRandom.nextInt(group.length)] }
         repeat(length - characters.size) { characters += passwordChars[secureRandom.nextInt(passwordChars.length)] }
-        // Fisher–Yates 洗牌，避免四类必选字符总出现在固定位置。
+        // Fisher–Yates shuffle keeps the four required character groups from always appearing in fixed positions.
         for (index in characters.lastIndex downTo 1) {
             val other = secureRandom.nextInt(index + 1)
             val temporary = characters[index]

@@ -28,7 +28,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** WebView blob/data 图片提取完成后，必须能进入统一下载服务并写入公共下载目录。 */
+/** Extracted WebView blob/data images must enter the shared download service and be written to public Downloads. */
 @RunWith(AndroidJUnit4.class)
 public class BrowserDownloadServiceTest {
     @Test public void retriesDirectImageWithoutRejectedReferer() throws Exception {

@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 小号 Material 工具叠在极简网页窗口上，表达网页工具与调试能力。 -->
+<!-- Small Material tool over a minimal browser window to convey web utilities and debugging. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- 背景网页：窗口、顶栏与一条内容线，避免细碎装饰。 -->
+    <!-- Browser background: window, toolbar and one content line; avoid fine decoration. -->
     <path
         android:fillColor="#00FFFFFF"
         android:strokeColor="#FFFFFFFF"
@@ -18,7 +18,7 @@
     <path
         android:fillColor="#FFFFFFFF"
         android:pathData="M43,74L60,74L60,76.5L43,76.5Z" />
-    <!-- 缩小后的官方 Material build 轮廓。 -->
+    <!-- Scaled-down official Material build outline. -->
     <group
         android:scaleX="1.55"
         android:scaleY="1.55"

@@ -1,5 +1,7 @@
 package com.example.cryptoapp.Activities
 
+import com.example.cryptoapp.L10n
+
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -47,12 +49,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
-/** 面向后端的 HTTP 接口调试工具：自定义方法/请求头/请求体，输出耗时、TLS、响应头和响应体，附带路由跟踪。 */
+/** HTTP API debugging: custom methods, headers and bodies, timing, TLS, response headers/body and traceroute. */
 class ApiDebugActivity : BaseActivity() {
     private companion object {
         const val PREVIEW_LIMIT = 256 * 1024
         val METHODS = arrayOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
-        val JSON_TYPES = arrayOf("文本", "数字", "布尔", "JSON")
+        val JSON_TYPES get() = arrayOf(L10n.text(R.string.l10n_text), L10n.text(R.string.l10n_number), L10n.text(R.string.l10n_boolean), "JSON")
         private const val PREFS_API_DEBUG = "api_debug_state"
         private const val SAVED_REQUESTS_KEY = "saved_requests"
     }
@@ -105,7 +107,7 @@ class ApiDebugActivity : BaseActivity() {
             manager.setPrimaryClip(
                 android.content.ClipData.newPlainText("Toolbox network result", binding.resultText.text)
             )
-            message("结果已复制")
+            message(L10n.text(R.string.l10n_result_copied))
         }
         addJsonRow()
         addJsonRow()
@@ -123,19 +125,19 @@ class ApiDebugActivity : BaseActivity() {
     private fun saveCurrentRequest() {
         val url = runCatching { urlInput() }.getOrNull()
         if (url.isNullOrBlank()) {
-            message("目标地址不能为空")
+            message(L10n.text(R.string.l10n_target_url_cannot_be_empty))
             return
         }
         val nameInput = EditText(this).apply {
-            hint = "请求名称"
-            setText(runCatching { URI(url).host }.getOrNull().orEmpty().ifEmpty { "请求 ${savedRequests.size + 1}" })
+            hint = L10n.text(R.string.l10n_request_name)
+            setText(runCatching { URI(url).host }.getOrNull().orEmpty().ifEmpty { L10n.text(R.string.l10n_request, savedRequests.size + 1) })
             inputType = InputType.TYPE_CLASS_TEXT
         }
         MaterialAlertDialogBuilder(this)
-            .setTitle("保存当前请求")
+            .setTitle(L10n.text(R.string.l10n_save_current_request))
             .setView(nameInput)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("保存") { _, _ ->
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null)
+            .setPositiveButton(L10n.text(R.string.l10n_save)) { _, _ ->
                 val name = nameInput.text?.toString()?.trim().orEmpty().ifEmpty { url }
                 savedRequests.removeAll { it.name == name }
                 savedRequests.add(
@@ -146,14 +148,14 @@ class ApiDebugActivity : BaseActivity() {
                     )
                 )
                 persistSavedRequests()
-                message("已保存：$name")
+                message(L10n.text(R.string.l10n_saved, name))
             }
             .show()
     }
 
     private fun showSavedRequests() {
         if (savedRequests.isEmpty()) {
-            message("暂无已保存的请求")
+            message(L10n.text(R.string.l10n_no_saved_requests))
             return
         }
         val entries = ArrayList(savedRequests)
@@ -187,19 +189,19 @@ class ApiDebugActivity : BaseActivity() {
             layoutParams = RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, dp(320))
         }
         dialog = MaterialAlertDialogBuilder(this)
-            .setTitle("已保存的请求（${entries.size}）")
+            .setTitle(L10n.text(R.string.l10n_saved_requests, entries.size))
             .setView(list, dp(24), dp(8), dp(24), dp(8))
-            .setNegativeButton("关闭", null)
-            .setNeutralButton("清空全部") { _, _ -> confirmClearSavedRequests() }
+            .setNegativeButton(L10n.text(R.string.l10n_close), null)
+            .setNeutralButton(L10n.text(R.string.l10n_clear_all)) { _, _ -> confirmClearSavedRequests() }
             .show()
     }
 
     private fun confirmClearSavedRequests() {
         MaterialAlertDialogBuilder(this)
-            .setTitle("清空全部已保存请求？")
-            .setMessage("此操作无法撤销。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("清空") { _, _ ->
+            .setTitle(L10n.text(R.string.l10n_clear_all_saved_requests))
+            .setMessage(L10n.text(R.string.l10n_this_action_cannot_be_undone))
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null)
+            .setPositiveButton(L10n.text(R.string.l10n_clear)) { _, _ ->
                 savedRequests.clear()
                 persistSavedRequests()
             }
@@ -265,11 +267,11 @@ class ApiDebugActivity : BaseActivity() {
 
     private fun addJsonRow() {
         val key = EditText(this).apply {
-            hint = "字段名"
+            hint = L10n.text(R.string.l10n_field_name)
             inputType = InputType.TYPE_CLASS_TEXT
         }
         val value = EditText(this).apply {
-            hint = "值"
+            hint = L10n.text(R.string.l10n_value)
             inputType = InputType.TYPE_CLASS_TEXT
         }
         val type = Spinner(this).apply {
@@ -280,7 +282,7 @@ class ApiDebugActivity : BaseActivity() {
         val remove = ImageButton(this).apply {
             setImageResource(R.drawable.ic_close_24)
             background = null
-            contentDescription = "删除字段"
+            contentDescription = L10n.text(R.string.l10n_delete_field)
             setPadding(dp(6), dp(6), dp(6), dp(6))
         }
         val row = LinearLayout(this).apply {
@@ -299,50 +301,50 @@ class ApiDebugActivity : BaseActivity() {
         jsonRows.add(JsonRow(key, value, type))
     }
 
-    /** 将表单字段转为 JSON；Raw 模式则保留用户原文，由发送入口统一处理。 */
+    /** Convert form fields to JSON; raw mode preserves input and the common send entry point handles both. */
     private fun formBody(): String? {
         val json = JSONObject()
         val seen = HashSet<String>()
         jsonRows.forEachIndexed { index, row ->
             val key = row.key.text?.toString()?.trim().orEmpty()
             if (key.isEmpty()) {
-                message("第 ${index + 1} 行的字段名为空")
+                message(L10n.text(R.string.l10n_field_name_on_row_is_empty, index + 1))
                 return null
             }
             if (!seen.add(key)) {
-                message("字段名重复：$key")
+                message(L10n.text(R.string.l10n_duplicate_field_name, key))
                 return null
             }
             val value = row.value.text?.toString()?.trim().orEmpty()
-            when (row.type.selectedItem.toString()) {
-                "文本" -> json.put(key, value)
-                "数字" -> {
+            when (row.type.selectedItemPosition) {
+                0 -> json.put(key, value)
+                1 -> {
                     val number = runCatching {
                         if (value.contains('.')) value.toDouble() else value.toLong()
                     }.getOrElse {
-                        message("字段 $key 不是合法数字")
+                        message(L10n.text(R.string.l10n_field_is_not_a_valid_number, key))
                         return null
                     }
                     json.put(key, number)
                 }
-                "布尔" -> {
-                    val parsed = when (value) {
-                        "true", "1", "是" -> true
-                        "false", "0", "否" -> false
+                2 -> {
+                    val parsed = when (value.lowercase(java.util.Locale.ROOT)) {
+                        "true", "1", "yes", "是" -> true
+                        "false", "0", "no", "否" -> false
                         else -> {
-                            message("字段 $key 应为 true/false/1/0")
+                            message(L10n.text(R.string.l10n_field_must_be_true_false_1_0, key))
                             return null
                         }
                     }
                     json.put(key, parsed)
                 }
-                "JSON" -> {
+                3 -> {
                     if (value.isEmpty()) {
-                        message("字段 $key 的 JSON 为空")
+                        message(L10n.text(R.string.l10n_json_for_field_is_empty, key))
                         return null
                     }
                     val parsed = runCatching { JSONTokener(value).nextValue() }.getOrElse {
-                        message("字段 $key 的 JSON 不合法")
+                        message(L10n.text(R.string.l10n_invalid_json_in_field, key))
                         return null
                     }
                     json.put(key, parsed)
@@ -350,7 +352,7 @@ class ApiDebugActivity : BaseActivity() {
             }
         }
         if (json.length() == 0) {
-            message("请先填写字段")
+            message(L10n.text(R.string.l10n_enter_a_field_first))
             return null
         }
         return json.toString()
@@ -358,7 +360,7 @@ class ApiDebugActivity : BaseActivity() {
 
     private fun urlInput(): String {
         val raw = binding.input.text?.toString()?.trim().orEmpty()
-        require(raw.isNotBlank()) { "请输入网址或域名" }
+        require(raw.isNotBlank()) { L10n.text(R.string.l10n_enter_a_url_or_domain) }
         return if (raw.contains("://")) raw else "https://$raw"
     }
 
@@ -372,12 +374,12 @@ class ApiDebugActivity : BaseActivity() {
             val trimmed = line.trim()
             if (trimmed.isEmpty()) return@forEach
             val colon = trimmed.indexOf(':')
-            if (colon <= 0) error("请求头格式错误：$trimmed（应为 Key: Value）")
+            if (colon <= 0) error(L10n.text(R.string.l10n_invalid_header_format_expected_key_value, trimmed))
             val key = trimmed.substring(0, colon).trim()
             val value = trimmed.substring(colon + 1).trim()
             if (key.isEmpty() || key.contains('\n') || key.contains('\r')
                 || value.contains('\n') || value.contains('\r')) {
-                error("请求头格式错误：$trimmed")
+                error(L10n.text(R.string.l10n_invalid_header_format, trimmed))
             }
             result.add(key to value)
         }
@@ -433,7 +435,7 @@ class ApiDebugActivity : BaseActivity() {
         val remove = ImageButton(this).apply {
             setImageResource(R.drawable.ic_close_24)
             background = null
-            contentDescription = "删除请求头"
+            contentDescription = L10n.text(R.string.l10n_delete_header)
             setPadding(dp(6), dp(6), dp(6), dp(6))
         }
         val row = LinearLayout(this).apply {
@@ -452,15 +454,15 @@ class ApiDebugActivity : BaseActivity() {
     }
 
     private fun sendRequest() {
-        val input = runCatching(::urlInput).getOrElse { message(it.message ?: "地址无效"); return }
+        val input = runCatching(::urlInput).getOrElse { message(it.message ?: L10n.text(R.string.l10n_invalid_address)); return }
         val headers = runCatching(::currentHeadersText).mapCatching(::parseHeaders)
-            .getOrElse { message(it.message ?: "请求头无效"); return }
+            .getOrElse { message(it.message ?: L10n.text(R.string.l10n_invalid_header)); return }
         val formMode = binding.modeForm.isChecked
         val bodyText = if (formMode) formBody() ?: return else binding.bodyInput.text?.toString().orEmpty()
         val method = requestMethod()
         val bodySupported = method != "GET" && method != "HEAD"
         if (formMode && bodySupported) binding.bodyInput.setText(bodyText)
-        background("正在发送请求…") {
+        background(L10n.text(R.string.l10n_sending_request)) {
         val builder = Request.Builder().url(input)
         headers.forEach { (key, value) -> builder.header(key, value) }
         if (bodySupported) {
@@ -487,52 +489,52 @@ class ApiDebugActivity : BaseActivity() {
                 || contentType.contains("json") || contentType.contains("xml")
                 || contentType.contains("javascript") || contentType.contains("x-www-form-urlencoded")
             buildString {
-                appendLine("【HTTP 请求诊断】")
-                appendLine("请求：$method $input")
-                appendLine("状态：HTTP ${response.code} ${response.message}")
-                appendLine("协议：${response.protocol}")
-                appendLine("总耗时：${response.receivedResponseAtMillis - response.sentRequestAtMillis} ms")
-                appendLine("首字节耗时（TTFB）：$ttfbMs ms")
-                appendLine("响应体下载：$bodyMs ms / ${formatBytes(previewBytes.size.toLong())}")
+                appendLine(L10n.text(R.string.l10n_http_request_diagnostics))
+                appendLine(L10n.text(R.string.l10n_request_43, method, input))
+                appendLine(L10n.text(R.string.l10n_status_http, response.code, response.message))
+                appendLine(L10n.text(R.string.l10n_protocol, response.protocol))
+                appendLine(L10n.text(R.string.l10n_total_time_ms, response.receivedResponseAtMillis - response.sentRequestAtMillis))
+                appendLine(L10n.text(R.string.l10n_time_to_first_byte_ttfb_ms, ttfbMs))
+                appendLine(L10n.text(R.string.l10n_response_body_download_ms, bodyMs, formatBytes(previewBytes.size.toLong())))
                 val hops = redirectHops(response)
                 if (hops.size > 1) {
-                    appendLine("跳转链路（${hops.size - 1} 次）：")
+                    appendLine(L10n.text(R.string.l10n_redirect_chain_redirects, hops.size - 1))
                     hops.forEachIndexed { index, hop ->
                         appendLine("  ${index + 1}. HTTP ${hop.first} → ${hop.second}")
                     }
                 } else {
-                    appendLine("跳转链路：无")
+                    appendLine(L10n.text(R.string.l10n_redirect_chain_none))
                 }
-                appendLine("发送的请求头（${request.headers.size} 条）：")
+                appendLine(L10n.text(R.string.l10n_request_headers_sent, request.headers.size))
                 request.headers.forEach { (name, value) -> appendLine("  $name: $value") }
                 appendTls(response, this)
-                appendLine("事件明细：")
+                appendLine(L10n.text(R.string.l10n_event_details))
                 val base = collector.events.firstOrNull()?.atNanos
                 if (base == null) {
-                    appendLine("  （无事件记录）")
+                    appendLine(L10n.text(R.string.l10n_no_events_recorded))
                 } else {
                     collector.events.forEach { event ->
                         val millis = (event.atNanos - base) / 1_000_000
                         appendLine(
                             "  ${millis.toString().padStart(6)} ms  ${event.name}" +
-                                (if (event.detail.isEmpty()) "" else "：${event.detail}")
+                                (if (event.detail.isEmpty()) "" else ": ${event.detail}")
                         )
                     }
                 }
-                appendLine("响应头（${response.headers.size} 条）：")
-                if (response.headers.size == 0) appendLine("  （无）")
+                appendLine(L10n.text(R.string.l10n_response_headers, response.headers.size))
+                if (response.headers.size == 0) appendLine(L10n.text(R.string.l10n_none))
                 response.headers.forEach { (name, value) -> appendLine("  $name: $value") }
-                appendLine("响应体：")
+                appendLine(L10n.text(R.string.l10n_response_body))
                 if (previewBytes.isEmpty()) {
-                    appendLine("  （无响应体）")
+                    appendLine(L10n.text(R.string.l10n_no_response_body))
                 } else if (textLike) {
                     val preview = String(previewBytes, Charsets.UTF_8)
                     appendLine("  $preview")
                     if (declared > previewBytes.size || previewBytes.size >= PREVIEW_LIMIT) {
-                        appendLine("  …（预览已截断，完整大小${if (declared >= 0) " ${formatBytes(declared)}" else "未知"}）")
+                        appendLine(L10n.text(R.string.l10n_preview_truncated_full_size, if (declared >= 0) " ${formatBytes(declared)}" else L10n.text(R.string.l10n_unknown)))
                     }
                 } else {
-                    appendLine("  （二进制内容 ${formatBytes(previewBytes.size.toLong())}，跳过预览）")
+                    appendLine(L10n.text(R.string.l10n_binary_content_preview_skipped, formatBytes(previewBytes.size.toLong())))
                 }
             }.trim()
         }
@@ -558,21 +560,21 @@ class ApiDebugActivity : BaseActivity() {
     private fun appendTls(response: Response, builder: StringBuilder) {
         val handshake = response.handshake
         if (handshake == null) {
-            builder.appendLine("TLS 信息：无（非 HTTPS 连接）")
+            builder.appendLine(L10n.text(R.string.l10n_tls_information_none_not_https))
             return
         }
-        builder.appendLine("TLS 信息：")
-        builder.appendLine("  版本：${handshake.tlsVersion.javaName}")
-        builder.appendLine("  加密套件：${handshake.cipherSuite.javaName}")
+        builder.appendLine(L10n.text(R.string.l10n_tls_information))
+        builder.appendLine(L10n.text(R.string.l10n_version, handshake.tlsVersion.javaName))
+        builder.appendLine(L10n.text(R.string.l10n_cipher_suite, handshake.cipherSuite.javaName))
         val now = Date()
         val format = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
         handshake.peerCertificates.filterIsInstance<X509Certificate>().forEachIndexed { index, cert ->
-            builder.appendLine("  证书 ${index + 1}：")
-            builder.appendLine("    主题：${cert.subjectX500Principal.name}")
-            builder.appendLine("    签发者：${cert.issuerX500Principal.name}")
-            builder.appendLine("    有效期：${format.format(cert.notBefore)} ~ ${format.format(cert.notAfter)}")
+            builder.appendLine(L10n.text(R.string.l10n_certificate, index + 1))
+            builder.appendLine(L10n.text(R.string.l10n_subject, cert.subjectX500Principal.name))
+            builder.appendLine(L10n.text(R.string.l10n_issuer, cert.issuerX500Principal.name))
+            builder.appendLine(L10n.text(R.string.l10n_validity_to, format.format(cert.notBefore), format.format(cert.notAfter)))
             val valid = !cert.notAfter.before(now) && !cert.notBefore.after(now)
-            builder.appendLine("    当前是否有效：${if (valid) "是" else "否（已过期或未生效）"}")
+            builder.appendLine(L10n.text(R.string.l10n_currently_valid, if (valid) L10n.text(R.string.l10n_yes) else L10n.text(R.string.l10n_no_expired_or_not_yet_valid)))
         }
     }
 
@@ -606,35 +608,35 @@ class ApiDebugActivity : BaseActivity() {
             events.add(NetEvent(name, detail, System.nanoTime()))
         }
 
-        override fun dnsStart(call: Call, domainName: String) { add("DNS 开始", domainName) }
+        override fun dnsStart(call: Call, domainName: String) { add(L10n.text(R.string.l10n_dns_started), domainName) }
         override fun dnsEnd(call: Call, domainName: String, inetAddressList: List<InetAddress>) {
-            add("DNS 结束", inetAddressList.joinToString(", ") { it.hostAddress ?: "" })
+            add(L10n.text(R.string.l10n_dns_completed), inetAddressList.joinToString(", ") { it.hostAddress ?: "" })
         }
         override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) {
-            add("TCP 连接开始", "${inetSocketAddress.hostString}:${inetSocketAddress.port}（代理：$proxy）")
+            add(L10n.text(R.string.l10n_tcp_connection_started), L10n.text(R.string.l10n_proxy, inetSocketAddress.hostString, inetSocketAddress.port, proxy))
         }
         override fun connectEnd(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy, protocol: Protocol?) {
-            add("TCP 连接完成", protocol?.toString().orEmpty())
+            add(L10n.text(R.string.l10n_tcp_connection_completed), protocol?.toString().orEmpty())
         }
-        override fun secureConnectStart(call: Call) { add("TLS 握手开始") }
+        override fun secureConnectStart(call: Call) { add(L10n.text(R.string.l10n_tls_handshake_started)) }
         override fun secureConnectEnd(call: Call, handshake: Handshake?) {
-            add("TLS 握手完成", handshake?.tlsVersion?.javaName.orEmpty())
+            add(L10n.text(R.string.l10n_tls_handshake_completed), handshake?.tlsVersion?.javaName.orEmpty())
         }
         override fun connectionAcquired(call: Call, connection: Connection) {
-            add("连接已建立", "协议：${connection.protocol()}")
+            add(L10n.text(R.string.l10n_connection_acquired), L10n.text(R.string.l10n_protocol, connection.protocol()))
         }
-        override fun requestHeadersStart(call: Call) { add("发送请求头开始") }
+        override fun requestHeadersStart(call: Call) { add(L10n.text(R.string.l10n_sending_request_headers)) }
         override fun requestHeadersEnd(call: Call, request: Request) {
-            add("请求头发送完成", "${request.method} ${request.url}")
+            add(L10n.text(R.string.l10n_request_headers_sent_79), "${request.method} ${request.url}")
         }
-        override fun responseHeadersStart(call: Call) { add("等待响应头") }
+        override fun responseHeadersStart(call: Call) { add(L10n.text(R.string.l10n_waiting_for_response_headers)) }
         override fun responseHeadersEnd(call: Call, response: Response) {
-            add("收到响应头", "HTTP ${response.code}")
+            add(L10n.text(R.string.l10n_response_headers_received), "HTTP ${response.code}")
         }
-        override fun responseBodyStart(call: Call) { add("响应体开始") }
-        override fun responseBodyEnd(call: Call, byteCount: Long) { add("响应体结束", "$byteCount 字节") }
-        override fun callEnd(call: Call) { add("请求结束") }
-        override fun callFailed(call: Call, ioe: IOException) { add("请求失败", ioe.toString()) }
+        override fun responseBodyStart(call: Call) { add(L10n.text(R.string.l10n_response_body_started)) }
+        override fun responseBodyEnd(call: Call, byteCount: Long) { add(L10n.text(R.string.l10n_response_body_completed), L10n.text(R.string.l10n_bytes, byteCount)) }
+        override fun callEnd(call: Call) { add(L10n.text(R.string.l10n_request_completed)) }
+        override fun callFailed(call: Call, ioe: IOException) { add(L10n.text(R.string.l10n_request_failed), ioe.toString()) }
     }
 
     private data class NetEvent(val name: String, val detail: String, val atNanos: Long)
@@ -643,7 +645,7 @@ class ApiDebugActivity : BaseActivity() {
         binding.resultText.text = progress
         worker.execute {
             val result = runCatching(action)
-            runOnUiThread { binding.resultText.text = result.getOrElse { "操作失败：${it.message.orEmpty()}" } }
+            runOnUiThread { binding.resultText.text = result.getOrElse { L10n.text(R.string.l10n_operation_failed, it.message.orEmpty()) } }
         }
     }
 

@@ -12,7 +12,7 @@
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         android:background="?attr/colorPrimary"
-        android:title="文本加密与编码"
+        android:title="@string/l10n_text_encryption_and_encoding"
         android:titleTextColor="@android:color/white" />
 
     <androidx.core.widget.NestedScrollView
@@ -33,7 +33,7 @@
                 style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="算法">
+                android:hint="@string/l10n_algorithm">
 
                 <AutoCompleteTextView
                     android:id="@+id/algorithmInput"
@@ -48,7 +48,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:hint="密码"
+                android:hint="@string/l10n_password"
                 app:endIconMode="password_toggle">
 
                 <com.google.android.material.textfield.TextInputEditText
@@ -65,7 +65,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="end"
                 android:layout_marginTop="8dp"
-                android:text="生成密钥对"
+                android:text="@string/l10n_generate_key_pair"
                 app:icon="@drawable/ic_key_24"
                 android:visibility="gone" />
 
@@ -74,7 +74,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:hint="明文、密文或待处理文本">
+                android:hint="@string/l10n_plaintext_ciphertext_or_text_to_process">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/inputEditText"
@@ -92,7 +92,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="end"
                 android:layout_marginTop="8dp"
-                android:text="扫码填入"
+                android:text="@string/l10n_scan_to_enter"
                 app:icon="@drawable/qr_scan"
                 app:iconSize="20dp" />
 
@@ -108,7 +108,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:text="加密 / 编码"
+                    android:text="@string/l10n_encrypt_encode"
                     app:icon="@drawable/ic_lock_24" />
 
                 <com.google.android.material.button.MaterialButton
@@ -118,7 +118,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:text="解密 / 解码"
+                    android:text="@string/l10n_decrypt_decode"
                     app:icon="@drawable/ic_lock_open_24" />
             </LinearLayout>
 
@@ -127,7 +127,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:hint="输出结果">
+                android:hint="@string/l10n_output_664">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/outputEditText"
@@ -149,7 +149,7 @@
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="生成二维码"
+                    android:text="@string/l10n_generate_qr_code"
                     app:icon="@drawable/qr_scan"
                     app:iconSize="20dp" />
 
@@ -158,7 +158,7 @@
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="复制结果"
+                    android:text="@string/l10n_copy_result"
                     app:icon="@drawable/ic_copy_24" />
             </LinearLayout>
         </LinearLayout>

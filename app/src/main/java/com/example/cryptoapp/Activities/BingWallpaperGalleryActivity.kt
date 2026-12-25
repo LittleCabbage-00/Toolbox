@@ -1,5 +1,7 @@
 package com.example.cryptoapp.Activities
 
+import com.example.cryptoapp.L10n
+
 import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -20,7 +22,7 @@ import com.example.cryptoapp.databinding.ItemBingWallpaperBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 
-/** Bing 每日壁纸图库：近 14 天，MaterialCard 列表，预览随后台预取逐步补齐。 */
+/** Bing daily gallery: the last 14 days as Material cards, with previews filled by background prefetch. */
 class BingWallpaperGalleryActivity : BaseActivity() {
     private lateinit var binding: ActivityBingWallpaperGalleryBinding
     private val repo by lazy { BingWallpaperRepository.get(this) }
@@ -36,7 +38,7 @@ class BingWallpaperGalleryActivity : BaseActivity() {
         binding.galleryList.layoutManager = GridLayoutManager(this, span)
         binding.galleryList.adapter = adapter
 
-        // 某天 UHD 后台预取完成 → 只刷新对应卡片，不重启滚动。
+        // After background prefetch completes for a date, refresh only its card without resetting scrolling.
         repo.setPrefetchListener { date ->
             val index = adapter.currentList.indexOfFirst { it.startDate == date }
             if (index >= 0) adapter.notifyItemChanged(index)
@@ -66,7 +68,7 @@ class BingWallpaperGalleryActivity : BaseActivity() {
             .putExtra(BingWallpaperDetailActivity.EXTRA_START_DATE, day.startDate))
     }
 
-    /** 卡片"UHD"保存按钮：已保存过 → 弹窗询问替换；否则直接保存。 */
+    /** Card UHD save button: ask whether to replace an existing image, otherwise save directly. */
     private fun saveCard(day: BingWallpaperDay) {
         repo.saveDayWithDedup(day, Orientation.LANDSCAPE,
             onDuplicate = { showReplaceDialog(day, Orientation.LANDSCAPE) },
@@ -75,10 +77,10 @@ class BingWallpaperGalleryActivity : BaseActivity() {
 
     private fun showReplaceDialog(day: BingWallpaperDay, orientation: Orientation) {
         MaterialAlertDialogBuilder(this)
-            .setTitle("图片已保存过")
-            .setMessage("该壁纸（${day.startDate}）已经保存到 Pictures/Toolbox，是否替换为新版本？")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("替换") { _, _ ->
+            .setTitle(L10n.text(R.string.l10n_image_already_saved))
+            .setMessage(L10n.text(R.string.l10n_this_wallpaper_is_already_in_pictures_toolbox_replac, day.startDate))
+            .setNegativeButton(L10n.text(R.string.l10n_cancel), null)
+            .setPositiveButton(L10n.text(R.string.l10n_replace)) { _, _ ->
                 repo.saveDayForce(day, orientation) { result -> toastSaveResult(result) }
             }
             .show()
@@ -86,9 +88,9 @@ class BingWallpaperGalleryActivity : BaseActivity() {
 
     private fun toastSaveResult(result: SaveResult) {
         val text = when (result) {
-            SaveResult.SAVED -> "已保存到 Pictures/Toolbox"
-            SaveResult.ALREADY_SAVED -> "已保存过"
-            SaveResult.FAILED -> "保存失败"
+            SaveResult.SAVED -> L10n.text(R.string.l10n_saved_to_pictures_toolbox)
+            SaveResult.ALREADY_SAVED -> L10n.text(R.string.l10n_already_saved)
+            SaveResult.FAILED -> L10n.text(R.string.l10n_save_failed)
         }
         if (!isFinishing && !isDestroyed) {
             Snackbar.make(binding.root, text, Snackbar.LENGTH_SHORT).show()
@@ -142,7 +144,7 @@ class BingWallpaperGalleryActivity : BaseActivity() {
 
     companion object {
         private fun formatDate(startDate: String): String {
-            // startDate 形如 YYYYMMDD → DD.MM.YYYY
+            // startDate is YYYYMMDD; display as DD.MM.YYYY.
             return if (startDate.length == 8) {
                 "${startDate.takeLast(2)}.${startDate.substring(4, 6)}.${startDate.take(4)}"
             } else startDate

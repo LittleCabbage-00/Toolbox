@@ -10,7 +10,7 @@
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         android:background="?attr/colorSurface"
-        android:title="简易终端" />
+        android:title="@string/l10n_terminal" />
 
     <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
@@ -35,7 +35,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:padding="16dp"
-                    android:text="支持应用沙箱、Root 与 Shizuku 三种身份。高权限命令可能修改系统，请只运行你理解且信任的内容。"
+                    android:text="@string/l10n_supports_app_sandbox_root_and_shizuku_elevated_comma"
                     android:textAppearance="@style/TextAppearance.MaterialComponents.Body2" />
             </com.google.android.material.card.MaterialCardView>
 
@@ -54,7 +54,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="应用" />
+                    android:text="@string/terminal_app_mode" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/rootModeButton"
@@ -89,7 +89,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="正在检查 Shizuku…"
+                    android:text="@string/l10n_checking_shizuku"
                     android:textAppearance="@style/TextAppearance.MaterialComponents.Caption" />
 
                 <com.google.android.material.button.MaterialButton
@@ -97,7 +97,7 @@
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
                     android:layout_height="48dp"
-                    android:text="申请授权"
+                    android:text="@string/l10n_request_authorization"
                     app:icon="@drawable/ic_key_24" />
             </LinearLayout>
 
@@ -113,7 +113,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:hint="输入命令">
+                    android:hint="@string/l10n_enter_command">
 
                     <com.google.android.material.textfield.MaterialAutoCompleteTextView
                         android:id="@+id/commandInput"
@@ -131,7 +131,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="48dp"
                     android:layout_marginStart="4dp"
-                    android:text="历史"
+                    android:text="@string/l10n_history_615"
                     app:icon="@drawable/ic_history_24"
                     app:iconSize="18dp" />
             </LinearLayout>
@@ -147,7 +147,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="命令模板"
+                    android:text="@string/l10n_command_templates"
                     android:textAppearance="@style/TextAppearance.MaterialComponents.Subtitle2" />
 
                 <com.google.android.material.button.MaterialButton
@@ -155,7 +155,7 @@
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
                     android:layout_height="48dp"
-                    android:text="管理"
+                    android:text="@string/l10n_manage"
                     app:icon="@drawable/ic_settings"
                     app:iconSize="18dp" />
             </LinearLayout>
@@ -184,7 +184,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:text="运行"
+                    android:text="@string/l10n_run"
                     app:icon="@drawable/ic_play_24" />
 
                 <com.google.android.material.button.MaterialButton
@@ -195,7 +195,7 @@
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
                     android:enabled="false"
-                    android:text="停止"
+                    android:text="@string/l10n_stop"
                     app:icon="@drawable/ic_stop_24" />
             </LinearLayout>
 
@@ -214,7 +214,7 @@
                     android:gravity="top|start"
                     android:minHeight="220dp"
                     android:padding="16dp"
-                    android:text="$ 等待输入命令"
+                    android:text="@string/l10n_waiting_for_a_command"
                     android:textColor="@color/toolbox_terminal_text"
                     android:textIsSelectable="true"
                     android:textSize="13sp" />
@@ -231,7 +231,7 @@
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="清空"
+                    android:text="@string/l10n_clear"
                     app:icon="@drawable/ic_delete_24" />
 
                 <com.google.android.material.button.MaterialButton
@@ -239,7 +239,7 @@
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="复制输出"
+                    android:text="@string/l10n_copy_output"
                     app:icon="@drawable/ic_copy_24" />
             </LinearLayout>
         </LinearLayout>

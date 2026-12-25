@@ -4,7 +4,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
 
-/** 文件 MD5 校验工具。 */
+/** File MD5 checksum utility. */
 object CryptoUtils {
     fun cmpFile(f1: File, f2: File): Boolean {
         val md5Digest = MessageDigest.getInstance("MD5")

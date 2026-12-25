@@ -13,14 +13,14 @@
     android:clickable="true"
     >
 
-<!--    根布局，防止重叠-->
+<!-- Root layout prevents overlap. -->
 <LinearLayout
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="8dp"
     android:orientation="vertical">
 
-<!--    第一行logo+名字-->
+<!-- First row: logo and name. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -48,7 +48,7 @@
     </LinearLayout>
     </LinearLayout>
 
-<!--    版本信息-->
+<!-- Version information. -->
     <LinearLayout
         android:id="@+id/version_info"
         android:layout_width="match_parent"
@@ -88,7 +88,7 @@
         </LinearLayout>
     </LinearLayout>
 
-<!--    介绍页-->
+<!-- Introduction. -->
     <LinearLayout
         android:id="@+id/using_helper"
         android:layout_width="match_parent"
@@ -115,7 +115,7 @@
             android:textAppearance="@style/TextAppearance.AppCompat.Subhead" />
     </LinearLayout>
 
-<!--    github链接-->
+<!-- GitHub link. -->
     <LinearLayout
         android:id="@+id/github_address"
         android:layout_width="match_parent"

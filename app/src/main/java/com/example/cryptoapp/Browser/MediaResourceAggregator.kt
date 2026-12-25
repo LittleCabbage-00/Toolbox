@@ -1,12 +1,15 @@
 package com.example.cryptoapp.Browser
 
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
 import java.net.URI
 import java.util.LinkedHashMap
 import java.util.Locale
 
 /**
- * 将 WebView 捕获到的 HLS 播放列表和大量媒体分片归并成可操作的资源。
- * 同一条流只展示一次；下载时优先把 master/index.m3u8 交给 FFmpeg，由其按清单顺序合并全部分片。
+ * Group HLS playlists and many media segments captured by WebView into usable resources.
+ * Show one entry per stream; prefer master/index.m3u8 so FFmpeg merges all segments in playlist order.
  */
 class MediaResourceAggregator private constructor() {
     companion object {
@@ -21,9 +24,9 @@ class MediaResourceAggregator private constructor() {
                 "576p", "720p", "1080p", "1440p", "2160p", "4320p"))
         }
 
-        // 预编译正则：streamKey 在每次媒体请求与嗅探收集时都会被调用，若在方法内临时
-        // new Regex(...) 会反复触发 Pattern.compile 的原生编译与对象分配——这正是日志里
-        // GC 压力与主线程卡顿的主要来源之一。提升为伴生常量后每次调用零分配。
+        // Precompile regex: streamKey is called on each media request and detection pass. Creating a new
+        // Regex(...) each time repeats native Pattern.compile and object allocation, a major source of logged
+        // GC pressure and UI stutter. Shared companion constants avoid recurring allocation.
         private val VARIANT_SUFFIX =
             Regex("(?i)(?:[-_](?:144|240|360|480|540|576|720|1080|1440|2160|4320)p?)$")
         private val DIGITS_ONLY = Regex("\\d{9,}")
@@ -43,7 +46,7 @@ class MediaResourceAggregator private constructor() {
                     if (isManifest) group.addManifest(url)
                     else group.segments.add(url)
                 } else {
-                    direct.putIfAbsent(url, Resource(url, false, 0, 0, "媒体文件"))
+                    direct.putIfAbsent(url, Resource(url, false, 0, 0, L10n.textOr(R.string.l10n_media_file, "Media file")))
                 }
             }
 
@@ -52,11 +55,11 @@ class MediaResourceAggregator private constructor() {
                 val manifest = group.bestManifest
                 if (manifest != null) {
                     result.add(Resource(manifest, true, group.segments.size, group.manifestCount,
-                        "HLS 视频流"))
+                        L10n.textOr(R.string.l10n_hls_video_stream, "HLS video stream")))
                 } else if (group.segments.isNotEmpty()) {
-                    // 没捕获到播放列表时仍合并成一个提示项，避免数百个分片淹没界面。
+                    // Group even without a captured playlist so hundreds of segments do not overwhelm the interface.
                     result.add(Resource(null, true, group.segments.size, 0,
-                        "HLS 分片组（等待播放列表）"))
+                        L10n.textOr(R.string.l10n_hls_segment_group_waiting_for_playlist, "HLS segment group (waiting for playlist)")))
                 }
             }
             result.sortWith { a, b ->
@@ -96,8 +99,8 @@ class MediaResourceAggregator private constructor() {
         }
 
         /**
-         * 为播放器会话生成稳定流标识。算法从路径末端寻找内容 ID，跳过清晰度、时间戳、
-         * CDN 临时 token 和 master/index 等通用名称，因此签名刷新或播放分片增长不会产生新条目。
+         * Create a stable stream identifier for the playback session by finding a content ID near the end of the path, skipping quality, timestamps,
+         * temporary CDN tokens and generic master/index names so refreshed signatures or new segments do not create entries.
          */
         @JvmStatic
         fun streamKey(url: String): String {
@@ -118,14 +121,14 @@ class MediaResourceAggregator private constructor() {
                     if (isStableIdentity(stem)) return authority + "|media:" + stem
                 }
 
-                // 分片使用所在内容目录；通用清单也从父目录向上寻找稳定内容 ID。
+                // Use segments' content directory; for generic playlists, search parent directories for a stable content ID.
                 for (index in parts.size - 2 downTo 0) {
                     val candidate = parts[index].lowercase(Locale.ROOT)
                     if (isStableIdentity(candidate)) return authority + "|media:" + candidate
                 }
                 authority + "|path:" + (if (parts.size > 1) parts[parts.size - 2] else stem)
             } catch (ignored: Exception) {
-                // 子串定位比 split(正则) 快得多，且是回退路径，不必再编译正则。
+                // Substring lookup is faster than regex splitting and is a fallback that needs no regex compilation.
                 val clean = url.substringBefore('?')
                 val slash = clean.lastIndexOf('/')
                 if (slash > 0) clean.substring(0, slash) else clean
@@ -142,9 +145,9 @@ class MediaResourceAggregator private constructor() {
 
         private fun isStableIdentity(value: String): Boolean {
             if (value.length < 2 || GENERIC_NAMES.contains(value) || QUALITY_NAMES.contains(value)) return false
-            if (value.matches(DIGITS_ONLY)) return false // 时间戳或过期时间
+            if (value.matches(DIGITS_ONLY)) return false // Timestamp or expiry time.
             if (value.matches(UUID_LIKE)) return false
-            // 长随机串通常是 CDN 鉴权 token；带语义分隔符的普通 slug 不受影响。
+            // Long random strings are typically CDN authentication tokens; ordinary slugs with meaningful separators are unaffected.
             return value.length < 20 || !value.matches(RANDOM_TOKEN)
         }
 
@@ -154,7 +157,7 @@ class MediaResourceAggregator private constructor() {
             if (path.contains("master")) score += 1000
             if (path.contains("index")) score += 500
             if (path.contains("playlist")) score += 300
-            // 同等情况下优先上层清单，它通常包含全部清晰度和音轨。
+            // Prefer the higher-level playlist when otherwise equal, since it usually includes all qualities and audio tracks.
             score -= path.split("/").size * 5
             return score
         }
@@ -169,7 +172,7 @@ class MediaResourceAggregator private constructor() {
         fun addManifest(url: String) {
             manifestCount++
             val score = manifestScore(url)
-            // 同分时选择最后捕获的 URL，避免继续使用已经过期的 CDN 签名。
+            // On ties, choose the most recently captured URL to avoid stale CDN signatures.
             if (bestManifest == null || score >= bestScore) {
                 bestManifest = url
                 bestScore = score

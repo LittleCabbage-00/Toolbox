@@ -4,7 +4,7 @@ import java.security.MessageDigest
 
 object MessageDigestUtils {
     /**
-     * md5加密字符串
+     * MD5 hash of a string.
      */
     fun md5(str: String): ByteArray? {
         val digest = MessageDigest.getInstance("MD5")

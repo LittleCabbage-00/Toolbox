@@ -6,7 +6,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-/** 覆盖全部可逆文本算法、摘要算法和错误密码校验。 */
+/** Cover all reversible text algorithms, hashes and incorrect password validation. */
 class CryptoEngineTest {
     private val plaintext = "工具箱 crypto test 你好"
 

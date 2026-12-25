@@ -1,5 +1,8 @@
 package com.example.cryptoapp.Browser
 
+import com.example.cryptoapp.L10n
+import com.example.cryptoapp.R
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Base64
@@ -18,7 +21,7 @@ data class BrowserFavorite(
 
 data class BrowserFavoriteFolder(val id: Long, val name: String, val createdAt: Long)
 
-/** 轻量收藏夹仓库：收藏、文件夹和 favicon 均保存在应用私有偏好中。 */
+/** Lightweight bookmark store; bookmarks, folders and favicons live in private app preferences. */
 class BrowserFavoriteStore(context: Context) {
     private val preferences = context.applicationContext
         .getSharedPreferences("browser_state", Context.MODE_PRIVATE)
@@ -45,7 +48,7 @@ class BrowserFavoriteStore(context: Context) {
 
     @Synchronized fun update(id: Long, title: String, url: String, folderId: Long?) {
         val safeUrl = url.trim()
-        require(safeUrl.isNotEmpty()) { "网址不能为空" }
+        require(safeUrl.isNotEmpty()) { L10n.text(R.string.l10n_url_cannot_be_empty) }
         saveFavorites(getAll().map { old -> if (old.id == id) old.copy(
             title = title.trim().ifEmpty { safeUrl }, url = safeUrl, folderId = folderId
         ) else old })
@@ -66,7 +69,7 @@ class BrowserFavoriteStore(context: Context) {
     @Synchronized fun delete(id: Long) = saveFavorites(getAll().filterNot { it.id == id })
     @Synchronized fun clear() = preferences.edit().remove(KEY).apply()
 
-    /** 仅重排传入书签在原列表中的相对顺序，不改变其他文件夹条目及其位置。 */
+    /** Reorder only the supplied bookmark IDs relative to each other, preserving other folders and positions. */
     @Synchronized fun reorder(ids: List<Long>) {
         if (ids.size < 2) return
         val current = getAll()
@@ -75,7 +78,7 @@ class BrowserFavoriteStore(context: Context) {
         saveFavorites(current.map { item -> if (item.id in ids) ordered.removeAt(0) else item })
     }
 
-    /** WebChromeClient 收到网站图标后更新对应收藏；压缩后的 PNG 仅保存小图标。 */
+    /** Update the bookmark after WebChromeClient receives its favicon; compress only a small PNG. */
     @Synchronized fun updateIcon(url: String?, bitmap: Bitmap?) {
         val target = url?.trim().orEmpty()
         if (target.isEmpty() || bitmap == null || getAll().none { it.url == target }) return

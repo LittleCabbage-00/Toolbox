@@ -1,5 +1,7 @@
 package com.google.zxing.activity;
 
+import com.example.cryptoapp.L10n;
+
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -101,14 +103,14 @@ public class CaptureActivity extends BaseActivity implements Callback {
     private FloatingActionButton flash;
     private boolean resultDialogShowing;
     private boolean cameraPermissionGranted;
-    /** Surface 已存在不等于权限已获授；两者都就绪后才打开预览。 */
+    /** An existing Surface does not imply permission is granted; open preview only when both are ready. */
     private boolean scannerResumed;
     private boolean surfaceCallbackAttached;
     private final ActivityResultLauncher<String> cameraPermissionLauncher = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), granted -> {
                 cameraPermissionGranted = granted;
-                // 首次授权时 Surface 往往已创建。通过 post 回到下一帧再检查 isValid，
-                // 避免只添加回调却错过已发出的 surfaceCreated，从而黑屏。
+                // The Surface often exists before first authorization. Post a check of isValid on the next frame
+                // to avoid missing a previously delivered surfaceCreated event and leaving a black preview.
                 if (granted && scannerResumed && !isFinishing()) {
                     findViewById(R.id.scanner_view).post(this::startCameraPreview);
                 }
@@ -136,7 +138,7 @@ public class CaptureActivity extends BaseActivity implements Callback {
                 == PackageManager.PERMISSION_GRANTED;
         if (!cameraPermissionGranted) requestCameraPermission();
 
-        //闪光灯按钮
+        // Flashlight button.
         flash=(FloatingActionButton)findViewById(R.id.flash);
         flash.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -156,7 +158,7 @@ public class CaptureActivity extends BaseActivity implements Callback {
 
 
     /**
-     *闪光灯控制
+     * Flashlight control.
      */
     private void lightOn(){
         if (!cameraPermissionGranted) {
@@ -165,7 +167,7 @@ public class CaptureActivity extends BaseActivity implements Callback {
         }
         camera = CameraManager.getCamera();
         if (camera == null) {
-            Toast.makeText(this, "相机尚未就绪", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, L10n.text(R.string.l10n_camera_is_not_ready), Toast.LENGTH_SHORT).show();
             return;
         }
         parameter = camera.getParameters();
@@ -173,7 +175,7 @@ public class CaptureActivity extends BaseActivity implements Callback {
             parameter.setFlashMode(android.hardware.Camera.Parameters.FLASH_MODE_TORCH);
             camera.setParameters(parameter);
             isOpen = true;
-        } else {  // 关灯
+        } else {  // Turn off flashlight.
             parameter.setFlashMode(android.hardware.Camera.Parameters.FLASH_MODE_OFF);
             camera.setParameters(parameter);
             isOpen = false;
@@ -181,8 +183,8 @@ public class CaptureActivity extends BaseActivity implements Callback {
     }
 
     /**
-     * 扫描二维码图片的方法
-     * 压缩后进行扫描
+     * Scan a QR code image.
+     * Compress before scanning.
      */
     public Result scanningImage(String path) {
         if(TextUtils.isEmpty(path)){
@@ -190,12 +192,12 @@ public class CaptureActivity extends BaseActivity implements Callback {
         }
 
         Hashtable<DecodeHintType, String> hints = new Hashtable<>();
-        hints.put(DecodeHintType.CHARACTER_SET, "UTF8"); //设置二维码内容的编码
+        hints.put(DecodeHintType.CHARACTER_SET, "UTF8"); //Set QR content encoding
 
         BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inJustDecodeBounds = true; // 先获取原大小
+        options.inJustDecodeBounds = true; // Read original dimensions first.
         scanBitmap = BitmapFactory.decodeFile(path, options);
-        options.inJustDecodeBounds = false; // 获取新的大小
+        options.inJustDecodeBounds = false; // Get the new dimensions.
         int sampleSize = (int) (options.outHeight / (float) 200);
         if (sampleSize <= 0)
             sampleSize = 1;
@@ -214,20 +216,20 @@ public class CaptureActivity extends BaseActivity implements Callback {
 
     private void requestCameraPermission() {
         if (shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
-            new MaterialAlertDialogBuilder(this).setTitle("需要相机权限")
-                    .setMessage("相机权限仅用于实时扫描二维码和条形码；不授权也可以使用图库识别。")
-                    .setNegativeButton("使用图库", null)
-                    .setPositiveButton("继续", (dialog, which) ->
+            new MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_camera_permission_required))
+                    .setMessage(L10n.text(R.string.l10n_camera_permission_is_only_used_for_live_qr_and_barco))
+                    .setNegativeButton(L10n.text(R.string.l10n_use_gallery), null)
+                    .setPositiveButton(L10n.text(R.string.scanner_continue), (dialog, which) ->
                             cameraPermissionLauncher.launch(Manifest.permission.CAMERA))
                     .show();
         } else cameraPermissionLauncher.launch(Manifest.permission.CAMERA);
     }
 
     private void showCameraPermissionHelp() {
-        new MaterialAlertDialogBuilder(this).setTitle("相机权限未开启")
-                .setMessage("你仍可使用图库识别；如需实时扫描，可前往系统设置开启相机权限。")
-                .setNegativeButton("继续使用图库", null)
-                .setPositiveButton("去设置", (dialog, which) -> startActivity(
+        new MaterialAlertDialogBuilder(this).setTitle(L10n.text(R.string.l10n_camera_permission_is_disabled))
+                .setMessage(L10n.text(R.string.l10n_you_can_still_scan_images_from_the_gallery_enable_ca))
+                .setNegativeButton(L10n.text(R.string.l10n_continue_using_gallery), null)
+                .setPositiveButton(L10n.text(R.string.l10n_open_settings), (dialog, which) -> startActivity(
                         new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                                 Uri.fromParts("package", getPackageName(), null))))
                 .show();
@@ -262,7 +264,7 @@ public class CaptureActivity extends BaseActivity implements Callback {
                 && data != null && data.getData() != null) {
             Result result = scanningImage(data.getData());
             if (result == null) {
-                Toast.makeText(this, "没有识别到条码或二维码", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, L10n.text(R.string.l10n_no_barcode_or_qr_code_detected), Toast.LENGTH_SHORT).show();
                 restartScanning();
             } else {
                 handleDecode(result, null);
@@ -273,13 +275,13 @@ public class CaptureActivity extends BaseActivity implements Callback {
     @Override
     protected void onStart() {
         super.onStart();
-        setTitle("二维码扫描");
+        setTitle(L10n.text(R.string.l10n_qr_code_scanner));
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        // 从系统设置返回时重新读取权限状态，避免此前拒绝过一次后预览永远不再启动。
+        // Recheck permission after returning from system settings so a prior denial cannot permanently prevent preview.
         cameraPermissionGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                 == PackageManager.PERMISSION_GRANTED;
         decodeFormats = null;
@@ -295,14 +297,14 @@ public class CaptureActivity extends BaseActivity implements Callback {
         if (cameraPermissionGranted) startCameraPreview();
     }
 
-    /** 只有权限、Activity 与 Surface 都就绪后才打开相机，图库识别不需要任何存储权限。 */
+    /** Open camera only when permission, Activity and Surface are ready. Gallery scanning needs no storage permission. */
     private void startCameraPreview() {
         if (!cameraPermissionGranted || !scannerResumed || isFinishing()) return;
         SurfaceView surfaceView = (SurfaceView) findViewById(R.id.scanner_view);
         SurfaceHolder surfaceHolder = surfaceView.getHolder();
 
-        // 授权回调发生在首次创建 Surface 之后时，hasSurface 仍可能为 false；
-        // 直接检查 Surface 有效性可确保第一次授权后立即得到相机预览。
+        // If authorization arrives after initial Surface creation, hasSurface may still be false.
+        // Check Surface validity directly so preview starts immediately after first authorization.
         if (hasSurface || surfaceHolder.getSurface().isValid()) {
             hasSurface = true;
             initCamera(surfaceHolder);
@@ -332,7 +334,7 @@ public class CaptureActivity extends BaseActivity implements Callback {
     }
 
     /**
-     * 这里是用相机扫描的处理方法
+     * Handle live camera scanning.
      */
     public void handleDecode(Result result, Bitmap barcode) {
         if (resultDialogShowing) return;
@@ -340,7 +342,7 @@ public class CaptureActivity extends BaseActivity implements Callback {
         playBeepSoundAndVibrate();
         final String value = result == null ? null : result.getText();
         if (TextUtils.isEmpty(value)) {
-            Toast.makeText(this, "识别失败", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, L10n.text(R.string.l10n_recognition_failed), Toast.LENGTH_SHORT).show();
             restartScanning();
             return;
         }
@@ -352,16 +354,16 @@ public class CaptureActivity extends BaseActivity implements Callback {
 
         resultDialogShowing = true;
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
-                .setTitle("扫描结果")
+                .setTitle(L10n.text(R.string.l10n_scan_result))
                 .setMessage(value)
-                .setNegativeButton("复制", (dialog, which) -> {
+                .setNegativeButton(L10n.text(R.string.l10n_copy), (dialog, which) -> {
                     ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                    clipboard.setPrimaryClip(ClipData.newPlainText("扫码结果", value));
+                    clipboard.setPrimaryClip(ClipData.newPlainText(L10n.text(R.string.l10n_scan_result_567), value));
                     restartScanning();
                 })
-                .setPositiveButton("继续扫描", (dialog, which) -> restartScanning());
+                .setPositiveButton(L10n.text(R.string.l10n_continue_scanning), (dialog, which) -> restartScanning());
         if (value.startsWith("http://") || value.startsWith("https://")) {
-            builder.setNeutralButton("打开网页", (dialog, which) -> {
+            builder.setNeutralButton(L10n.text(R.string.l10n_open_web_page), (dialog, which) -> {
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(value)));
                 restartScanning();
             });
@@ -385,21 +387,21 @@ public class CaptureActivity extends BaseActivity implements Callback {
         if (TextUtils.isEmpty(resultString)) {
             Toast.makeText(CaptureActivity.this, "Scan failed!", Toast.LENGTH_SHORT).show();
         } else {
-            //网页识别
+            // Recognize web content.
             if (result.getText().contains("http")){
-                //对话框
+                // Dialog.
                 AlertDialog dialog = new AlertDialog.Builder(this)
-                        .setTitle("扫描结果：")//设置对话框的标题
-                        .setMessage("检测到网页内容：\n"+result.getText().toString()+"\n是否跳转到浏览器")//设置对话框的内容
-                        //设置对话框的按钮
-                        .setNegativeButton("取消", new DialogInterface.OnClickListener() {
+                        .setTitle(L10n.text(R.string.l10n_scan_result_570))//Set dialog title
+                        .setMessage(L10n.text(R.string.l10n_web_content_detected)+result.getText().toString()+L10n.text(R.string.l10n_open_in_browser))//Set dialog content
+                        // Set dialog buttons.
+                        .setNegativeButton(L10n.text(R.string.l10n_cancel), new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface dialog, int which) {
                                 dialog.dismiss();
                                 finish();
                             }
                         })
-                        .setPositiveButton("跳转", new DialogInterface.OnClickListener() {
+                        .setPositiveButton(L10n.text(R.string.l10n_open_573), new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface dialog, int which) {
                                 finish();
@@ -408,22 +410,22 @@ public class CaptureActivity extends BaseActivity implements Callback {
                                 startActivity(intent_to_web);
                             }
                         }).show();
-                dialog.setCanceledOnTouchOutside(false);//点击其他地方对话框不消失
+                dialog.setCanceledOnTouchOutside(false);//Do not dismiss when tapping outside the dialog
                 dialog.show();
             }else {
-                //对话框
+                // Dialog.
                 AlertDialog dialog = new AlertDialog.Builder(this)
-                        .setTitle("扫描结果：")//设置对话框的标题
-                        .setMessage(result.getText().toString())//设置对话框的内容
-                        //设置对话框的按钮
-                        .setPositiveButton("确定", new DialogInterface.OnClickListener() {
+                        .setTitle(L10n.text(R.string.l10n_scan_result_570))//Set dialog title
+                        .setMessage(result.getText().toString())//Set dialog content
+                        // Set dialog buttons.
+                        .setPositiveButton(L10n.text(R.string.l10n_ok), new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface dialog, int which) {
                                 dialog.dismiss();
                                 finish();
                             }
                         }).show();
-                dialog.setCanceledOnTouchOutside(false);//点击其他地方对话框不消失
+                dialog.setCanceledOnTouchOutside(false);//Do not dismiss when tapping outside the dialog
                 dialog.show();
             }
         }

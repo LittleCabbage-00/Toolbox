@@ -212,18 +212,18 @@ public final class CameraManager {
         return null;
       }
 
-      //修改之后
+      // After modification.
       int width = screenResolution.x * 7 / 10;
       int height = screenResolution.y * 7 / 10;
 
-      if(height >= width) { //竖屏
+      if(height >= width) { //Portrait
         height  = width;
-      } else { //横屏
+      } else { //Landscape
         width = height;
       }
 
-      int leftOffset = (screenResolution.x - width) / 2;//这里是扫描框的位置相对于左边
-      int topOffset = (screenResolution.y - height) / 5;//这里是扫描框的位置相对于顶部
+      int leftOffset = (screenResolution.x - width) / 2;//Scan frame offset from the left
+      int topOffset = (screenResolution.y - height) / 5;//Scan frame offset from the top
       framingRect = new Rect(leftOffset, topOffset, leftOffset + width, topOffset + height);
 
     }
